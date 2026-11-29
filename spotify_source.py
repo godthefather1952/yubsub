@@ -15,6 +15,8 @@ import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from music_matcher import MAX_CANDIDATES, rank_matches, select_match
+
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}")
 _SUPPORTED = {"track": "single", "playlist": "playlist", "album": "album"}
 _PROVIDER_FACTORY = None
@@ -50,7 +52,8 @@ def register_provider(factory):
 
     A provider must expose:
       metadata(canonical_link, max_tracks) -> {'title','mode','tracks'}
-      fetch_track(canonical_track_link, destination_path, stop_event) -> None
+      search_candidates(track_metadata, max_candidates) -> list of candidate dicts
+      fetch_candidate(candidate_id, destination_path, stop_event) -> None
 
     It must fetch only audio the user is authorized to obtain. The provider
     handles authentication, playback source, rights, and local acquisition.
@@ -71,9 +74,10 @@ def get_provider():
         raise SpotifySourceUnavailable(
             "A first-party Spotify audio engine has not been configured.")
     provider = _PROVIDER_FACTORY()
-    if not callable(getattr(provider, "metadata", None)) or not callable(
-            getattr(provider, "fetch_track", None)):
-        raise TypeError("Spotify source must implement metadata and fetch_track.")
+    required = ("metadata", "search_candidates", "fetch_candidate")
+    if any(not callable(getattr(provider, method, None)) for method in required):
+        raise TypeError("Spotify source must implement metadata, search_candidates "
+                        "and fetch_candidate.")
     return provider
 
 
@@ -98,10 +102,22 @@ def normalize_preview(data, link, mode, maximum):
         name = _clean(item.get("title"))
         if not name:
             continue
+        raw_duration = item.get("duration_ms")
+        try:
+            duration = int(raw_duration) if raw_duration is not None else None
+        except (TypeError, ValueError, OverflowError):
+            duration = None
+        if duration is not None and not 0 < duration < 86400000:
+            duration = None
+        explicit = item.get("explicit")
         tracks.append({"url": parsed[0], "title": name,
-                       "artist": _clean(item.get("artist")),
+                       "artist": _clean(item.get("artist") or item.get("artists")),
                        "album": _clean(item.get("album")),
-                       "thumbnail": str(item.get("thumbnail") or "")[:1024]})
+                       "thumbnail": str(item.get("thumbnail") or "")[:1024],
+                       "duration_ms": duration,
+                       "isrc": _clean(item.get("isrc")),
+                       "version": _clean(item.get("version")),
+                       "explicit": explicit if isinstance(explicit, bool) else None})
     if not tracks:
         raise ValueError("Source returned no valid tracks.")
     if mode == "single" and len(tracks) != 1:
@@ -110,13 +126,27 @@ def normalize_preview(data, link, mode, maximum):
             "mode": mode, "tracks": tracks}
 
 
-def preview(link, maximum):
+def match_track(provider, track):
+    """Search the independent source inventory and rank actual recordings."""
+    candidates = provider.search_candidates(track, MAX_CANDIDATES)
+    return rank_matches(track, candidates)
+
+
+def preview(link, maximum, include_matches=False, preview_limit=10):
     parsed = spotify_url(link)
     if not parsed:
         raise ValueError("Invalid Spotify URL.")
     provider = get_provider()
-    return normalize_preview(provider.metadata(parsed[0], maximum),
-                             parsed[0], parsed[1], maximum)
+    result = normalize_preview(provider.metadata(parsed[0], maximum),
+                               parsed[0], parsed[1], maximum)
+    if include_matches:
+        for track in result["tracks"][:min(preview_limit, maximum)]:
+            try:
+                track["match"] = match_track(provider, track)
+            except Exception:
+                track["match"] = {"status": "unavailable", "confidence": 0,
+                                  "candidates": [], "reason": "Catalog search unavailable"}
+    return result
 
 
 def transcode(source, target, fmt, bitrate):
@@ -162,6 +192,7 @@ def run_spotify_job(job, provider_factory=None):
         result = normalize_preview(provider.metadata(parsed[0], backend.MAX_TRACKS),
                                    parsed[0], parsed[1], backend.MAX_TRACKS)
         entries = result["tracks"]
+        choices = job.get("match_overrides", {})
         title = backend.safe_name(result["title"], "Spotify collection")
         backend.update(job, status="downloading", title=title, total=len(entries))
         ready = []
@@ -174,7 +205,15 @@ def run_spotify_job(job, provider_factory=None):
             source = folder / (label + ".source")
             output = folder / (label + "." + audio_format)
             try:
-                provider.fetch_track(track["url"], source, job["stop"])
+                ranked = match_track(provider, track)
+                backend.check_cancel(job)
+                selected = select_match(ranked, choices.get(track["url"]))
+                if selected is None:
+                    raise ValueError("Recording not automatically verified: " +
+                                     ranked["reason"])
+                backend.update(job, current="Matched " + name + " (" +
+                               str(selected["score"]) + "/100)")
+                provider.fetch_candidate(selected["id"], source, job["stop"])
                 backend.check_cancel(job)
                 if not source.is_file() or source.stat().st_size == 0:
                     raise ValueError("The audio source returned an empty track.")
