@@ -86,9 +86,10 @@ def _artist(artists):
     if isinstance(artists, dict):
         return str(artists.get("name") or "").strip()[:230]
     if isinstance(artists, list):
-        return ", ".join(
-            str(a.get("name") if isinstance(a, dict) else a).strip()
-            for a in artists[:8] if a)[:230]
+        # The primary artist is our strongest cross-platform identification
+        # signal. Secondary credits are handled by normalized title/version.
+        first = artists[0] if artists else ""
+        return str(first.get("name") if isinstance(first, dict) else first).strip()[:230]
     return ""
 
 
@@ -255,12 +256,12 @@ class YoutubeMatchProvider:
         if not title:
             return []
         query = (artist + " " + title + " official audio").strip()
-        options = {
-            "quiet": True, "no_warnings": True, "skip_download": True,
-            "extract_flat": "in_playlist", "ignoreerrors": True,
-            "playlistend": min(_MAX_SEARCH, max_candidates),
-            "socket_timeout": 18, "retries": 2,
-        }
+        from app import yt_options
+        options = yt_options(
+            skip_download=True, extract_flat="in_playlist", ignoreerrors=True,
+            playlistend=min(_MAX_SEARCH, max_candidates),
+            socket_timeout=18,
+        )
         self.eligible_ids.clear()
         with yt_dlp.YoutubeDL(options) as downloader:
             listing = downloader.extract_info(
@@ -288,20 +289,27 @@ class YoutubeMatchProvider:
         def progress(info):
             if stopped.is_set():
                 raise InterruptedError("Audio download cancelled.")
-        options = {
-            "quiet": True, "no_warnings": True, "format": "bestaudio/best",
-            "outtmpl": template, "noplaylist": True,
-            "max_filesize": _AUDIO_LIMIT, "socket_timeout": 25,
-            "retries": 3, "fragment_retries": 3, "progress_hooks": [progress],
-            "overwrites": False,
-        }
+        from app import yt_options, download_video, player_response_error
+        options = yt_options(
+            format="bestaudio/best", outtmpl=template, noplaylist=True,
+            max_filesize=_AUDIO_LIMIT, socket_timeout=25,
+            retries=3, fragment_retries=3, progress_hooks=[progress],
+            overwrites=False,
+        )
         try:
             if stopped.is_set():
                 raise InterruptedError("Audio download cancelled.")
-            with yt_dlp.YoutubeDL(options) as downloader:
-                outcome = downloader.download(["https://www.youtube.com/watch?v=" + video_id])
-            if outcome:
-                raise RuntimeError("The matching audio source could not be downloaded.")
+            try:
+                download_video(video_id, options)
+            except InterruptedError:
+                raise
+            except Exception as exc:
+                if not player_response_error(exc):
+                    raise
+                alternate = dict(options, extractor_args={
+                    "youtube": {"player_client": ["web", "mweb", "tv"]}
+                })
+                download_video(video_id, alternate)
             produced = [f for f in path.parent.glob(path.name + ".*")
                         if f.is_file() and not f.is_symlink()
                         and f.suffix.lower() not in (".part", ".ytdl")]
