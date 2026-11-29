@@ -385,7 +385,8 @@ def spotify_preview():
     if not spotify_enabled():
         return jsonify(error="Spotify source provider is not enabled on this YUBSUB installation."), 503
     try:
-        result = spotify_preview_result(match[0], MAX_TRACKS)
+        result = spotify_preview_result(match[0], MAX_TRACKS,
+                                         include_matches=bool(data.get("include_matches", False)))
         return jsonify(source="spotify", title=result["title"],
                        mode=result["mode"], tracks=result["tracks"])
     except Exception as exc:
@@ -410,6 +411,14 @@ def start():
             return jsonify(error="Enter a Spotify link matching the selected content type."), 400
         if not spotify_enabled():
             return jsonify(error="Spotify source provider is not enabled."), 503
+        raw_overrides = data.get("match_overrides", {})
+        if (not isinstance(raw_overrides, dict) or len(raw_overrides) > MAX_TRACKS or
+                any(not isinstance(k, str) or not spotify_url(k) or
+                    spotify_url(k)[1] != "single" or
+                    not isinstance(v, str) or
+                    not re.fullmatch(r"[A-Za-z0-9._:-]{1,160}", v)
+                    for k, v in raw_overrides.items())):
+            return jsonify(error="Invalid reviewed recording selection."), 400
         url = match[0]
     else:
         if mode not in ("playlist", "single"):
@@ -433,6 +442,7 @@ def start():
             return jsonify(error="Converter is busy. Try again shortly."), 429
         jid = uuid.uuid4().hex
         job = dict(id=jid, source=source, mode=mode, format=audio_format, url=url, quality=quality,
+                   match_overrides=raw_overrides if source == "spotify" else {},
                    metadata=data.get("metadata", True), tagged=[], directory=tempfile.mkdtemp(prefix="yubsub_"),
                    stop=threading.Event(), status="queued", title="", current="",
                    total=0, done=0, succeeded=0, track_percent=0, failed=[],
