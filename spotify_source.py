@@ -1,11 +1,11 @@
-"""First-party Spotify source interface for YUBSUB.
+"""Spotify-link source routing and matching for YUBSUB.
 
-This module contains NO third-party conversion-service integrations.
-A future locally controlled, authorized audio engine can register a provider
-implementing metadata() and fetch_track(). The Spotify option remains
-unavailable until that engine is actually configured. Existing YouTube jobs
-are completely independent.
+Normal mode: use Spotify public metadata plus our own YouTube matching/
+conversion workflow; never calls another converter site or decrypts Spotify.
+Optional advanced local-library mode remains available via environment flag.
+Only download recordings that the user is authorized to save.
 """
+import os
 import re
 import shutil
 import subprocess
@@ -65,22 +65,27 @@ def register_provider(factory):
     _PROVIDER_FACTORY = factory
 
 
-def enabled():
-    if callable(_PROVIDER_FACTORY):
-        return True
+def local_only():
     from local_audio_provider import available
     return available()
+
+
+def enabled():
+    return callable(_PROVIDER_FACTORY) or local_only() or (
+        os.getenv("YUBSUB_SPOTIFY_DISABLED") != "1")
 
 
 def get_provider():
     if callable(_PROVIDER_FACTORY):
         provider = _PROVIDER_FACTORY()
-    else:
-        from local_audio_provider import available, get_provider as local_provider
-        if not available():
-            raise SpotifySourceUnavailable(
-                "Connect a local audio library to enable source matching.")
+    elif local_only():
+        from local_audio_provider import get_provider as local_provider
         provider = local_provider()
+    elif os.getenv("YUBSUB_SPOTIFY_DISABLED") != "1":
+        from spotify_online_provider import YoutubeMatchProvider
+        provider = YoutubeMatchProvider()
+    else:
+        raise SpotifySourceUnavailable("Spotify link matching is disabled.")
     required = ("metadata", "search_candidates", "fetch_candidate")
     if any(not callable(getattr(provider, method, None)) for method in required):
         raise TypeError("Spotify source must implement metadata, search_candidates "
@@ -163,14 +168,14 @@ def match_track(provider, track):
                    "artist": candidate.get("artist"), "score": REVIEW,
                    "rejected": False, "reasons": [],
                    "source": candidate.get("source") or "local-library"}
-            if isinstance(row["id"], str) and row["id"].startswith("local:"):
+            if isinstance(row["id"], str) and row["id"].startswith(("local:", "yt:")):
                 acceptable.append(row)
         return {"status": "review" if acceptable else "missing",
                 "best": acceptable[0] if acceptable else None,
                 "confidence": REVIEW if acceptable else 0,
                 "candidates": acceptable[:5],
-                "reason": "Public Spotify previews lack reliable recording "
-                          "metadata; choose the exact local recording."}
+                "reason": "Public Spotify previews lack complete artist/duration "
+                          "metadata; choose the correct recording."}
     return rank_matches(track, candidates)
 
 
