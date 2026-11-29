@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 import yt_dlp
 from flask import Flask, jsonify, request, send_file
 from music_metadata import tag_audio
-from spotify_source import spotify_url, enabled as spotify_enabled, preview as spotify_preview_result, run_spotify_job
+from spotify_source import spotify_url, enabled as spotify_enabled, local_only as spotify_local_only, preview as spotify_preview_result, run_spotify_job
 
 ROOT = Path(__file__).resolve().parent
 app = Flask(__name__)
@@ -387,9 +387,10 @@ def local_source_request():
 
 @app.get("/api/sources")
 def sources():
-    available = spotify_enabled() and local_source_request()
+    available = spotify_enabled() and (not spotify_local_only() or local_source_request())
     return jsonify(youtube=True, spotify=available,
-                   spotify_mode="local_library" if available else "disabled")
+                   spotify_mode=("local_library" if spotify_local_only() else
+                                 "automatic_match") if available else "disabled")
 
 
 @app.post("/api/spotify/preview")
@@ -401,8 +402,8 @@ def spotify_preview():
     if not match:
         return jsonify(error="Invalid Spotify URL."), 400
     if not spotify_enabled():
-        return jsonify(error="Connect an authorized local audio library to enable Spotify matching."), 503
-    if not local_source_request():
+        return jsonify(error="Spotify matching source is unavailable."), 503
+    if spotify_local_only() and not local_source_request():
         return jsonify(error="Local music libraries are only accessible from this computer."), 403
     try:
         result = spotify_preview_result(match[0], MAX_TRACKS,
@@ -430,8 +431,8 @@ def start():
         if not match or match[1] != mode:
             return jsonify(error="Enter a Spotify link matching the selected content type."), 400
         if not spotify_enabled():
-            return jsonify(error="Connect an authorized local audio library to enable Spotify matching."), 503
-        if not local_source_request():
+            return jsonify(error="Spotify matching source is unavailable."), 503
+        if spotify_local_only() and not local_source_request():
             return jsonify(error="Local music libraries are only accessible from this computer."), 403
         raw_overrides = data.get("match_overrides", {})
         if (not isinstance(raw_overrides, dict) or len(raw_overrides) > MAX_TRACKS or
@@ -481,7 +482,7 @@ def status(jid):
         job = JOBS.get(jid)
         if not job:
             return jsonify(error="Job not found or expired."), 404
-        if job.get("source") == "spotify" and not local_source_request():
+        if job.get("source") == "spotify" and spotify_local_only() and not local_source_request():
             return jsonify(error="Local music jobs are private to this computer."), 403
         fields = ("id", "mode", "status", "title", "current", "total", "done", "succeeded",
                   "track_percent", "failed", "error")
@@ -502,7 +503,7 @@ def cancel(jid):
         job = JOBS.get(jid)
         if not job:
             return jsonify(error="Job not found or expired."), 404
-        if job.get("source") == "spotify" and not local_source_request():
+        if job.get("source") == "spotify" and spotify_local_only() and not local_source_request():
             return jsonify(error="Local music jobs are private to this computer."), 403
         if job["status"] in FINAL:
             return jsonify(error="Job already finished."), 409
@@ -516,7 +517,7 @@ def download(jid):
         job = JOBS.get(jid)
         if not job or job["status"] != "complete":
             return jsonify(error="Download is not ready or has expired."), 404
-        if job.get("source") == "spotify" and not local_source_request():
+        if job.get("source") == "spotify" and spotify_local_only() and not local_source_request():
             return jsonify(error="Local music downloads are private to this computer."), 403
         path, title, mode = job["archive"], job["title"], job.get("mode", "playlist")
         audio_format = job.get("format", "mp3")
