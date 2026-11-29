@@ -72,7 +72,9 @@ def primary_artist(value):
     if isinstance(value, list):
         first = value[0] if value else ""
         value = first.get("name") if isinstance(first, dict) else first
-    value = re.split(r"\s+(?:feat\.?|ft\.?|featuring|with|and|x)\s+|,|&",
+    # Keep comma/& within official artist names ("Tyler, The Creator",
+    # "Earth, Wind & Fire"); only cut explicit guest-credit clauses.
+    value = re.split(r"\s+(?:feat\.?|ft\.?|featuring|with)\s+",
                      str(value or ""), maxsplit=1, flags=re.I)[0]
     return normalize(value)
 
@@ -188,9 +190,10 @@ def rank_matches(reference, candidates, limit=5):
                           and second["title_similarity"] >= .93)
     if same_recording:
         margin = 100
+    # Even matching ISRC metadata must not auto-approve a 10-second mismatch.
     evidence = best["artist_known"] and (
         (best["duration_gap"] is not None and best["duration_gap"] <= 3.5)
-        or best["isrc_exact"])
+        or (best["isrc_exact"] and best["duration_gap"] is None))
     if best["score"] >= AUTO and evidence and margin >= 8:
         status, reason = "auto", "Strong unambiguous recording match"
     elif best["score"] >= REVIEW:
