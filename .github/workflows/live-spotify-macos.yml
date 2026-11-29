@@ -1,9 +1,5 @@
 name: YUBSUB live Spotify smoke on macOS
 on:
-  push:
-    branches: ["feature/spotify-source-adapters-v060"]
-    paths:
-      - ".github/workflows/live-spotify-macos.yml"
   workflow_dispatch:
 
 permissions:
