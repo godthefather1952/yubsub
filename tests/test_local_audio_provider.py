@@ -204,3 +204,38 @@ def test_manifest_cannot_be_used_to_read_an_arbitrary_host_path(music_folder):
     local.reset_cache()
     provider = local.get_provider()
     assert provider.metadata(TRACK,1)["tracks"][0]["url"] == TRACK
+
+
+
+def test_real_ffmpeg_single_track_api_download_when_available(music_folder):
+    """Prove the complete API path without fake files or simulated encoding."""
+    import shutil
+    import time
+    from mutagen import File as MutagenFile
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("FFmpeg unavailable in this Python runner")
+    client = app.app.test_client()
+    response = client.post("/api/jobs", json={
+        "source":"spotify", "url":TRACK, "mode":"single",
+        "format":"mp3", "quality":"192", "metadata":False,
+    })
+    assert response.status_code == 202, response.json
+    jid = response.json["id"]
+    end = time.monotonic() + 20
+    result = None
+    while time.monotonic() < end:
+        result = client.get("/api/jobs/" + jid).json
+        if result["status"] in {"complete", "error", "cancelled"}:
+            break
+        time.sleep(0.1)
+    assert result and result["status"] == "complete", result
+    download = client.get("/api/jobs/" + jid + "/download")
+    assert download.status_code == 200
+    assert download.mimetype == "audio/mpeg"
+    # ID3 and MP3 frame sync vary: the output must be decoded by Mutagen.
+    from io import BytesIO
+    from mutagen.mp3 import MP3
+    encoded = MP3(BytesIO(download.data))
+    assert encoded.info.length > 0.5
+    assert len(download.data) > 1000
