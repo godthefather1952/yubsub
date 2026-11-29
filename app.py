@@ -1,5 +1,6 @@
 """yubsub: one-page playlist to MP3 ZIP. Download authorized content only."""
 import itertools
+import ipaddress
 import os
 import re
 import shutil
@@ -368,10 +369,27 @@ def health():
                    yt_dlp_version=yt_dlp.version.__version__)
 
 
+def local_source_request():
+    """Never allow remote clients to access a user-controlled audio library."""
+    try:
+        if not ipaddress.ip_address(request.remote_addr or "").is_loopback:
+            return False
+    except ValueError:
+        return False
+    origin = request.headers.get("Origin")
+    if origin:
+        parsed = urlsplit(origin)
+        if (parsed.scheme != "http" or
+                parsed.hostname not in ("127.0.0.1", "localhost", "::1")):
+            return False
+    return True
+
+
 @app.get("/api/sources")
 def sources():
-    return jsonify(youtube=True, spotify=spotify_enabled(),
-                   spotify_mode="first_party_engine" if spotify_enabled() else "disabled")
+    available = spotify_enabled() and local_source_request()
+    return jsonify(youtube=True, spotify=available,
+                   spotify_mode="local_library" if available else "disabled")
 
 
 @app.post("/api/spotify/preview")
@@ -383,7 +401,9 @@ def spotify_preview():
     if not match:
         return jsonify(error="Invalid Spotify URL."), 400
     if not spotify_enabled():
-        return jsonify(error="Spotify source provider is not enabled on this YUBSUB installation."), 503
+        return jsonify(error="Connect an authorized local audio library to enable Spotify matching."), 503
+    if not local_source_request():
+        return jsonify(error="Local music libraries are only accessible from this computer."), 403
     try:
         result = spotify_preview_result(match[0], MAX_TRACKS,
                                          include_matches=bool(data.get("include_matches", False)))
@@ -410,7 +430,9 @@ def start():
         if not match or match[1] != mode:
             return jsonify(error="Enter a Spotify link matching the selected content type."), 400
         if not spotify_enabled():
-            return jsonify(error="Spotify source provider is not enabled."), 503
+            return jsonify(error="Connect an authorized local audio library to enable Spotify matching."), 503
+        if not local_source_request():
+            return jsonify(error="Local music libraries are only accessible from this computer."), 403
         raw_overrides = data.get("match_overrides", {})
         if (not isinstance(raw_overrides, dict) or len(raw_overrides) > MAX_TRACKS or
                 any(not isinstance(k, str) or not spotify_url(k) or
@@ -459,6 +481,8 @@ def status(jid):
         job = JOBS.get(jid)
         if not job:
             return jsonify(error="Job not found or expired."), 404
+        if job.get("source") == "spotify" and not local_source_request():
+            return jsonify(error="Local music jobs are private to this computer."), 403
         fields = ("id", "mode", "status", "title", "current", "total", "done", "succeeded",
                   "track_percent", "failed", "error")
         response = {key: job[key] for key in fields}
@@ -478,6 +502,8 @@ def cancel(jid):
         job = JOBS.get(jid)
         if not job:
             return jsonify(error="Job not found or expired."), 404
+        if job.get("source") == "spotify" and not local_source_request():
+            return jsonify(error="Local music jobs are private to this computer."), 403
         if job["status"] in FINAL:
             return jsonify(error="Job already finished."), 409
         job["stop"].set()
@@ -490,6 +516,8 @@ def download(jid):
         job = JOBS.get(jid)
         if not job or job["status"] != "complete":
             return jsonify(error="Download is not ready or has expired."), 404
+        if job.get("source") == "spotify" and not local_source_request():
+            return jsonify(error="Local music downloads are private to this computer."), 403
         path, title, mode = job["archive"], job["title"], job.get("mode", "playlist")
         audio_format = job.get("format", "mp3")
     if not Path(path).is_file():
