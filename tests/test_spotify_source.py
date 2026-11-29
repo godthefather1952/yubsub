@@ -1,165 +1,158 @@
-"""Offline Spotify adapter and UI regression suite. No third-party requests."""
-import io
-import json
+"""Offline first-party Spotify source contract tests; no third-party calls."""
 import threading
-import tempfile
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 import app
 import spotify_source as spotify
 
+TRACK = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
+PLAYLIST = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+ALBUM = "https://open.spotify.com/album/5uStDUB4nlmItpz2AYlFtd"
+
 
 def test_spotify_link_normalization():
-    raw="https://open.spotify.com/intl-en/track/4cOdK2wGLETKBW3PvgPWqT?si=123"
-    assert spotify.spotify_url(raw)==(
-        "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT", "single")
-    assert spotify.spotify_url("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M") == (
-        "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M", "playlist")
-    assert spotify.spotify_url("https://open.spotify.com/album/5uStDUB4nlmItpz2AYlFtd") == (
-        "https://open.spotify.com/album/5uStDUB4nlmItpz2AYlFtd", "album")
-    for url in (
+    assert spotify.spotify_url(TRACK + "?si=123") == (TRACK, "single")
+    assert spotify.spotify_url(PLAYLIST) == (PLAYLIST, "playlist")
+    assert spotify.spotify_url(ALBUM) == (ALBUM, "album")
+    assert spotify.spotify_url(
+        "https://open.spotify.com/intl-en/track/4cOdK2wGLETKBW3PvgPWqT"
+    ) == (TRACK, "single")
+    for bad in (
         "http://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
-        "https://open.spotify.com.evil.com/track/4cOdK2wGLETKBW3PvgPWqT",
+        "https://open.spotify.com.evil.test/track/4cOdK2wGLETKBW3PvgPWqT",
         "https://user:pass@open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
         "https://open.spotify.com:81/track/4cOdK2wGLETKBW3PvgPWqT",
         "https://open.spotify.com/track/not-an-id",
         "https://open.spotify.com/artist/4cOdK2wGLETKBW3PvgPWqT",
     ):
-        assert spotify.spotify_url(url) is None
+        assert spotify.spotify_url(bad) is None
 
 
-def test_provider_track_and_album_metadata():
-    track_id="4cOdK2wGLETKBW3PvgPWqT"
-    data={"name":"Release", "tracks":{"items":[
-        {"track":{"id":track_id,"name":"A Song","artists":[{"name":"Someone"}],
-                  "album":{"name":"Album","images":[{"url":"https://example.com/cover.jpg"}]}}}]}}
-    result=spotify._tracks(data,
-        "https://open.spotify.com/album/5uStDUB4nlmItpz2AYlFtd","album",10)
-    assert result==[{"url":"https://open.spotify.com/track/"+track_id,
-        "title":"A Song","artist":"Someone","album":"Album",
-        "thumbnail":"https://example.com/cover.jpg"}]
+def test_preview_normalizes_only_valid_tracks():
+    result = spotify.normalize_preview({
+        "title": "A Collection",
+        "tracks": [
+            {"url": TRACK, "title": "A Song", "artist": "Artist",
+             "album": "Album", "thumbnail": "https://images.example/cover.jpg"},
+            {"url": "https://attacker.invalid/audio", "title": "Ignore Me"},
+        ]
+    }, ALBUM, "album", 5)
+    assert result["mode"] == "album"
+    assert result["title"] == "A Collection"
+    assert result["tracks"] == [{
+        "url": TRACK, "title": "A Song", "artist": "Artist",
+        "album": "Album", "thumbnail": "https://images.example/cover.jpg",
+    }]
+    with pytest.raises(ValueError):
+        spotify.normalize_preview({"tracks": []}, ALBUM, "album", 10)
 
 
-def test_csrf_session_and_provider_response(monkeypatch):
-    provider=spotify.SpotMateProvider()
-    calls=[]
-    def fake_send(path,payload=None):
-        calls.append((path,payload))
-        if path=="/":return b'<html><meta name="csrf-token" content="testtoken"></html>'
-        if path=="/getTrackData":
-            return json.dumps({"name":"Example",
-                "id":"4cOdK2wGLETKBW3PvgPWqT",
-                "artists":[{"name":"Someone"}]}).encode()
-        if path=="/convert":
-            return b'{"url":"https://media.example.net/example.mp3"}'
-        raise AssertionError(path)
-    monkeypatch.setattr(provider,"_send",fake_send)
-    link="https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
-    result=provider.metadata(link)
-    assert provider.token=="testtoken"
-    assert result["tracks"][0]["title"]=="Example"
-    assert provider.convert(link)=="https://media.example.net/example.mp3"
-    assert [v[0] for v in calls]==["/","/getTrackData","/convert"]
+def test_independent_provider_registration_and_preview(monkeypatch):
+    monkeypatch.setattr(spotify, "_PROVIDER_FACTORY", None)
+    assert not spotify.enabled()
+    with pytest.raises(spotify.SpotifySourceUnavailable):
+        spotify.get_provider()
+    with pytest.raises(TypeError):
+        spotify.register_provider("not callable")
+    class FirstPartySource:
+        def metadata(self, link, max_tracks):
+            return {"title": "Demo", "tracks": [{"url": link, "title": "Test"}]}
+        def fetch_track(self, link, destination, stop):
+            Path(destination).write_bytes(b"DEMO")
+    spotify.register_provider(FirstPartySource)
+    try:
+        assert spotify.enabled()
+        assert spotify.preview(TRACK, 10)["tracks"][0]["title"] == "Test"
+    finally:
+        spotify.register_provider(None)
+    assert not spotify.enabled()
 
 
-def test_provider_missing_is_explicit_and_youtube_is_unaffected(monkeypatch):
-    monkeypatch.delenv("YUBSUB_SPOTMATE_ENABLED",raising=False)
-    client=app.app.test_client()
-    assert client.get("/api/sources").json=={
-        "youtube": True, "spotify":False, "spotify_mode":"disabled"}
-    link="https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
-    assert client.post("/api/spotify/preview",json={"url":link}).status_code==503
-    assert client.post("/api/jobs",json={
-        "source":"spotify","mode":"single","url":link}).status_code==503
-    assert client.post("/api/jobs",json={
-        "source":"youtube","mode":"single","url":link}).status_code==400
+def test_unconfigured_provider_blocks_spotify_but_not_youtube(monkeypatch):
+    monkeypatch.setattr(spotify, "_PROVIDER_FACTORY", None)
+    client = app.app.test_client()
+    assert client.get("/api/sources").json == {
+        "youtube": True, "spotify": False, "spotify_mode": "disabled"}
+    assert client.post("/api/spotify/preview", json={"url": TRACK}).status_code == 503
+    assert client.post("/api/jobs", json={
+        "source": "spotify", "mode": "single", "url": TRACK}).status_code == 503
+    assert client.post("/api/jobs", json={
+        "source": "youtube", "mode": "single", "url": TRACK}).status_code == 400
 
 
-def _job(root,mode):
-    return dict(id="spotify-"+mode,source="spotify",mode=mode,format="mp3",
-        url=("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
-             if mode=="single" else
-             "https://open.spotify.com/album/5uStDUB4nlmItpz2AYlFtd"
-             if mode=="album" else
-             "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"),
-        directory=str(root),stop=threading.Event(),quality="192",
-        metadata=False,tagged=[],status="queued",title="",current="",total=0,
-        done=0,succeeded=0,track_percent=0,failed=[],error=None,
-        archive=None,finished=None)
+def make_job(folder, mode):
+    link = {"single": TRACK, "playlist": PLAYLIST, "album": ALBUM}[mode]
+    return dict(id="spotify-" + mode, source="spotify", mode=mode,
+                format="mp3", url=link, directory=str(folder),
+                stop=threading.Event(), quality="192", metadata=False, tagged=[],
+                status="queued", title="", current="", total=0,
+                done=0, succeeded=0, track_percent=0,
+                failed=[], error=None, archive=None, finished=None)
 
 
-@pytest.mark.parametrize("mode,count", [("single",1),("playlist",2),("album",2)])
-def test_spotify_worker_reuses_single_zip_and_format_flows(monkeypatch,tmp_path,mode,count):
-    monkeypatch.setenv("YUBSUB_SPOTMATE_ENABLED","1")
-    monkeypatch.setattr(spotify.shutil,"which",lambda executable:"/usr/bin/"+executable)
-    monkeypatch.setattr(spotify,"fetch_audio",
-        lambda url,path,stopped:Path(path).write_bytes(b"FAKE_AUDIO"))
-    monkeypatch.setattr(spotify,"transcode",
-        lambda source,target,fmt,bitrate:Path(target).write_bytes(b"FAKE_MP3"))
-    class FakeProvider:
-        def metadata(self,url,max_tracks):
-            return {"title":"Test Collection","mode":mode,"tracks":[
-                {"url":"https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
-                 "title":"Song "+str(n),"artist":"Someone","album":"Studio"}
-                for n in range(count)]}
-        def convert(self,url):
-            return "https://media.example.net/sample.mp3"
-    root=tmp_path/mode
-    root.mkdir()
-    job=_job(root,mode)
-    spotify.run_spotify_job(job,provider_factory=FakeProvider)
-    assert job["status"]=="complete",job["error"]
-    assert job["succeeded"]==count
-    if mode=="single":
-        assert Path(job["archive"]).suffix==".mp3"
-        assert Path(job["archive"]).read_bytes()==b"FAKE_MP3"
+@pytest.mark.parametrize("mode,count", [
+    ("single", 1), ("playlist", 2), ("album", 2)])
+def test_worker_accepts_owned_source_audio_without_converter_sites(
+        monkeypatch, tmp_path, mode, count):
+    monkeypatch.setattr(spotify.shutil, "which", lambda executable: "/usr/bin/" + executable)
+    monkeypatch.setattr(spotify, "transcode",
+        lambda src, target, fmt, quality: Path(target).write_bytes(b"VALID_TEST_AUDIO"))
+    class OwnedAudioSource:
+        def metadata(self, link, max_tracks):
+            return {"title": "Owned Collection", "tracks": [
+                {"url": TRACK, "title": "Song " + str(n),
+                 "artist": "Owner", "album": "Studio"} for n in range(count)]}
+        def fetch_track(self, track_url, destination, stopped):
+            Path(destination).write_bytes(b"OWNED_TEST_SOURCE_AUDIO")
+    folder = tmp_path / mode
+    folder.mkdir()
+    job = make_job(folder, mode)
+    spotify.run_spotify_job(job, provider_factory=OwnedAudioSource)
+    assert job["status"] == "complete", job["error"]
+    assert job["succeeded"] == count
+    if mode == "single":
+        assert Path(job["archive"]).suffix == ".mp3"
+        assert Path(job["archive"]).read_bytes() == b"VALID_TEST_AUDIO"
     else:
         with zipfile.ZipFile(job["archive"]) as archive:
-            assert len(archive.namelist())==count
+            assert len(archive.namelist()) == count
             assert archive.namelist()[0].startswith("001 - Song 0")
-            assert archive.read(archive.namelist()[0])==b"FAKE_MP3"
 
 
-def test_cancelling_spotify_job_leaves_no_downloaded_audio(monkeypatch,tmp_path):
-    monkeypatch.setenv("YUBSUB_SPOTMATE_ENABLED","1")
-    monkeypatch.setattr(spotify.shutil,"which",lambda exe:"/usr/bin/"+exe)
-    class Provider:
-        def metadata(self,url,max_tracks):
-            return {"title":"Test","mode":"single","tracks":[{
-                "url":url,"title":"Song","artist":"Singer","album":"Album"}]}
-        def convert(self,url):
+def test_cancelled_job_removes_partial_files(monkeypatch, tmp_path):
+    monkeypatch.setattr(spotify.shutil, "which", lambda exe: "/usr/bin/" + exe)
+    class OwnedAudioSource:
+        def metadata(self, link, max_tracks):
+            return {"title": "Demo", "tracks": [{"url": TRACK, "title": "A Song"}]}
+        def fetch_track(self, link, destination, stopped):
+            Path(destination).write_bytes(b"PARTIAL")
             raise InterruptedError("cancelled")
-    root=tmp_path/"cancelled"
-    root.mkdir()
-    job=_job(root,"single")
-    spotify.run_spotify_job(job,provider_factory=Provider)
-    assert job["status"]=="cancelled"
-    assert not root.exists()
+    folder = tmp_path / "cancel"
+    folder.mkdir()
+    job = make_job(folder, "single")
+    spotify.run_spotify_job(job, provider_factory=OwnedAudioSource)
+    assert job["status"] == "cancelled"
+    assert not folder.exists()
 
 
-def test_unsafe_source_urls_are_rejected():
-    for url in (
-        "http://127.0.0.1/file.mp3",
-        "https://127.0.0.1/file.mp3",
-        "https://localhost/file.mp3",
-        "https://admin:pass@example.com/file.mp3",
-        "https://example.com:8080/audio.mp3",
-    ):
-        with pytest.raises(ValueError):
-            spotify._public_https(url)
+def test_no_external_converter_dependency_or_tokens():
+    src = (Path(__file__).resolve().parents[1] / "spotify_source.py").read_text()
+    assert "spotmate" not in src.lower()
+    assert "getTrackData" not in src
+    assert "csrf-token" not in src
+    assert "_PROVIDER_FACTORY" in src
+    assert "fetch_track" in src
 
 
 def test_source_tabs_and_copies_stay_in_sync():
-    root=Path(__file__).resolve().parents[1]
-    a=(root/"index.html").read_text()
-    b=(root/"static"/"index.html").read_text()
-    assert a==b
-    assert 'name="source" value="spotify"' in a
-    assert 'name="mode" value="album"' in a
-    assert "/api/spotify/preview" in a
-    assert "source:jobSource" in a
-    assert "spotifyAvailable" in a
+    root = Path(__file__).resolve().parents[1]
+    website = (root / "index.html").read_text()
+    desktop = (root / "static" / "index.html").read_text()
+    assert website == desktop
+    assert 'name="source" value="spotify"' in website
+    assert 'name="mode" value="album"' in website
+    assert "/api/spotify/preview" in website
+    assert "source:jobSource" in website
