@@ -85,6 +85,16 @@ def _clean(value):
     return re.sub(r"\s+", " ", str(value or "")).strip()[:230]
 
 
+def _artist_name(value):
+    """Normalize either a text credit or a list of named artists."""
+    if isinstance(value, dict):
+        return _clean(value.get("name"))
+    if isinstance(value, list):
+        return ", ".join(_clean(v.get("name") if isinstance(v, dict) else v)
+                         for v in value[:12] if v)[:230]
+    return _clean(value)
+
+
 def normalize_preview(data, link, mode, maximum):
     """Validate a provider result before letting it reach the UI or job worker."""
     if not isinstance(data, dict):
@@ -111,7 +121,7 @@ def normalize_preview(data, link, mode, maximum):
             duration = None
         explicit = item.get("explicit")
         tracks.append({"url": parsed[0], "title": name,
-                       "artist": _clean(item.get("artist") or item.get("artists")),
+                       "artist": _artist_name(item.get("artist") or item.get("artists")),
                        "album": _clean(item.get("album")),
                        "thumbnail": str(item.get("thumbnail") or "")[:1024],
                        "duration_ms": duration,
