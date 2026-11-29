@@ -153,27 +153,31 @@
         </div>
         <div class="workspace-body">
           <form id="form">
-            <div class="field-head"><span class="mode-heading"><span class="num">00 /</span> AUDIO SOURCE</span><span class="field-help">Auto-detects pasted links</span></div>
-            <div class="mode-grid source-grid" role="radiogroup" aria-label="Audio source">
-              <label class="mode-option"><input type="radio" name="source" value="youtube" checked><span><b>YOUTUBE</b><small>VIDEO + MUSIC</small></span></label>
-              <label class="mode-option"><input type="radio" name="source" value="spotify"><span><b>SPOTIFY</b><small>AUTO-MATCH AUDIO</small></span></label>
-            </div>
-            <p class="note source-note" id="source-note">YouTube conversion engine ready.</p>
-            <div class="field-head"><span class="mode-heading"><span class="num">01 /</span> CONVERSION MODE</span><span class="field-help">Choose what to download</span></div>
-            <div class="mode-grid" role="radiogroup" aria-label="Conversion mode">
-              <label class="mode-option"><input type="radio" name="mode" value="playlist" checked><span><b>PLAYLIST</b><small id="playlist-format-hint">MP3 ZIP ARCHIVE</small></span></label>
-              <label class="mode-option"><input type="radio" name="mode" value="single"><span><b id="single-mode-title">SINGLE VIDEO</b><small id="single-format-hint">ONE MP3 FILE</small></span></label>
-              <label class="mode-option" id="album-option" hidden><input type="radio" name="mode" value="album"><span><b>ALBUM</b><small>ZIP ARCHIVE</small></span></label>
-            </div>
-            <div class="field-head"><label for="url"><span class="num">02 /</span> <span id="linklabel">PASTE PLAYLIST LINK</span></label><span class="field-help" id="url-source-help">YouTube or YouTube Music</span></div>
-            <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="https://youtube.com/playlist?list=..." aria-describedby="modehint"><button type="button" class="paste" id="paste">PASTE</button></div>
+            <div class="field-head"><label for="url"><span class="num">01 /</span> <span id="linklabel">PASTE A LINK</span></label><span class="field-help" id="url-source-help">Spotify or YouTube</span></div>
+            <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="Paste a Spotify or YouTube link" aria-describedby="modehint"><button type="button" class="paste" id="paste">PASTE</button></div>
             <div class="spotify-preview" id="spotify-preview" hidden aria-live="polite">
               <div class="spotify-preview-header"><span id="spotify-preview-title">SPOTIFY PREVIEW</span><span id="spotify-preview-count"></span></div>
               <ul id="spotify-preview-tracks"></ul>
             </div>
             <p class="note" id="modehint">Download multiple videos as one MP3 ZIP archive.</p>
+            <div id="source-controls" hidden>
+            <div class="field-head"><span class="mode-heading"><span class="num">00 /</span> AUDIO SOURCE</span><span class="field-help">Auto-detects pasted links</span></div>
+            <div class="mode-grid source-grid" role="radiogroup" aria-label="Audio source">
+              <label class="mode-option"><input type="radio" name="source" value="youtube" checked><span><b>YOUTUBE</b><small>VIDEO + MUSIC</small></span></label>
+              <label class="mode-option"><input type="radio" name="source" value="spotify"><span><b>SPOTIFY</b><small>AUTO-MATCH AUDIO</small></span></label>
+            </div>
+                        </div>
+            <div id="mode-controls">
+<div class="field-head"><span class="mode-heading"><span class="num">01 /</span> CONVERSION MODE</span><span class="field-help">Choose what to download</span></div>
+            <div class="mode-grid" role="radiogroup" aria-label="Conversion mode">
+              <label class="mode-option"><input type="radio" name="mode" value="playlist" checked><span><b>PLAYLIST</b><small id="playlist-format-hint">MP3 ZIP ARCHIVE</small></span></label>
+              <label class="mode-option"><input type="radio" name="mode" value="single"><span><b id="single-mode-title">SINGLE VIDEO</b><small id="single-format-hint">ONE MP3 FILE</small></span></label>
+              <label class="mode-option" id="album-option" hidden><input type="radio" name="mode" value="album"><span><b>ALBUM</b><small>ZIP ARCHIVE</small></span></label>
+            </div>
+            </div>
+            <p class="note source-note" id="source-note">YouTube conversion engine ready.</p>
             <div class="middle">
-              <div class="field-head"><span class="mode-heading"><span class="num">03 /</span> AUDIO FORMAT</span><span class="field-help">MP3 / FLAC / WAV</span></div>
+              <div class="field-head"><span class="mode-heading"><span class="num">02 /</span> AUDIO FORMAT</span><span class="field-help">MP3 / FLAC / WAV</span></div>
               <div class="mode-grid audio-format-grid" role="radiogroup" aria-label="Audio output format">
                 <label class="mode-option"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b><small>SMALLER FILES</small></span></label>
                 <label class="mode-option"><input type="radio" name="format" value="flac"><span><b>FLAC</b><small>LOSSLESS FILE</small></span></label>
@@ -240,20 +244,21 @@
       const selectedFormat = () => document.querySelector('input[name="format"]:checked')?.value || "mp3";
       const updateModeUI = () => {
         const spotify = selectedSource() === "spotify";
+        el("mode-controls").hidden=spotify;
         el("album-option").hidden = !spotify;
         if(!spotify && selectedMode()==="album") modeRadios[0].checked=true;
         const one = selectedMode() === "single";
         const album = selectedMode() === "album";
         const fmt = selectedFormat().toUpperCase();
         el("single-mode-title").textContent=spotify?"SINGLE TRACK":"SINGLE VIDEO";
-        el("url-source-help").textContent=spotify?"Spotify track, album or playlist":"YouTube or YouTube Music";
+        el("url-source-help").textContent="Spotify or YouTube";
         el("source-note").textContent=spotify
           ? spotifyAvailable
             ? "Paste a Spotify link. YUBSUB finds a matching recording using its YouTube audio engine. No Spotify stream ripping."
             : "Spotify matching is temporarily unavailable."
           : "Paste a YouTube link to convert audio.";
-        el("linklabel").textContent = spotify ? (one?"PASTE TRACK LINK":album?"PASTE ALBUM LINK":"PASTE PLAYLIST LINK") : (one?"PASTE VIDEO LINK":"PASTE PLAYLIST LINK");
-        el("url").placeholder = spotify ? (one?"https://open.spotify.com/track/...":album?"https://open.spotify.com/album/...":"https://open.spotify.com/playlist/...") : (one?"https://youtube.com/watch?v=...":"https://youtube.com/playlist?list=...");
+        el("linklabel").textContent="PASTE A LINK";
+        el("url").placeholder="Paste a Spotify or YouTube link";
         el("modehint").textContent = spotify
           ? (one
               ? "YUBSUB matches the song and exports audio as "+fmt+". The source recording may differ from Spotify."
