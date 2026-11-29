@@ -17,6 +17,7 @@ import tempfile
 import time
 import traceback
 from pathlib import Path
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -128,6 +129,48 @@ def main():
                             "mp3_seconds":round(duration,1),
                             "sha256":hashlib.sha256(output.read_bytes()).hexdigest()}
             attempt("real_audio_download_and_ffprobe",download)
+
+    # Compare the YouTube-IP denial with an authorized direct audio source.
+    # Kevin MacLeod provides Carefree under CC BY 4.0 from Incompetech;
+    # source is https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400037
+    # and this download is for diagnostics only, not a fallback for every song.
+    def licensed_origin_test():
+        address="https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3"
+        request=Request(address,headers={"User-Agent":"YUBSUB/0.6 live smoke",
+                                         "Accept":"audio/mpeg,*/*"})
+        with tempfile.TemporaryDirectory(prefix="yubsub-origin-test-") as tmp:
+            source=Path(tmp)/"carefree.mp3"
+            with urlopen(request,timeout=25) as response:
+                actual=response.url
+                if not (actual.startswith("https://incompetech.com/") or
+                        actual.startswith("https://www.incompetech.com/")):
+                    raise RuntimeError("Unexpected media download redirect: "+actual[:160])
+                total=0
+                with open(source,"wb") as out:
+                    while True:
+                        chunk=response.read(65536)
+                        if not chunk:break
+                        total+=len(chunk)
+                        if total>16*1024*1024:
+                            raise ValueError("Licensed test audio exceeds limit")
+                        out.write(chunk)
+            if total<1000:
+                raise RuntimeError("Licensed file download was empty")
+            output=Path(tmp)/"carefree-converted.wav"
+            transcode(source,output,"wav",192)
+            process=subprocess.run(
+                ["ffprobe","-v","error","-select_streams","a:0",
+                 "-show_entries","stream=codec_name,duration",
+                 "-of","json",str(output)],check=True,
+                capture_output=True,text=True,timeout=15)
+            streams=json.loads(process.stdout).get("streams",[])
+            if not streams or streams[0].get("codec_name")!="pcm_s16le":
+                raise RuntimeError("Output WAV has no playable PCM audio")
+            return {"source":"artist-owned Creative Commons library",
+                    "source_bytes":total,
+                    "wav_bytes":output.stat().st_size,
+                    "codec":streams[0]["codec_name"]}
+    attempt("authorized_direct_audio_download_and_ffprobe",licensed_origin_test)
     return 0 if CHECKS and all(x["ok"] for x in CHECKS) else 1
 
 
