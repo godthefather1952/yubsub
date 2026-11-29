@@ -163,10 +163,14 @@ def test_remote_web_requests_cannot_access_local_files(music_folder):
         headers={"Origin":"http://127.0.0.1:5051"}).status_code == 200
 
 
-def test_cloud_never_enables_local_library(music_folder, monkeypatch):
+def test_cloud_never_exposes_local_library(music_folder, monkeypatch):
     monkeypatch.setenv("RENDER", "true")
     assert not local.available()
-    assert app.app.test_client().get("/api/sources").json["spotify"] is False
+    # Cloud can match public Spotify metadata against YouTube; it still
+    # cannot mount, index, or serve the user's own local music folder.
+    sources = app.app.test_client().get("/api/sources").json
+    assert sources["spotify"] is True
+    assert sources["spotify_mode"] == "automatic_match"
 
 
 def test_symlink_outside_library_is_ignored(music_folder, tmp_path):
