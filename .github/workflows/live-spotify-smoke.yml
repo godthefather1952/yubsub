@@ -1,10 +1,5 @@
 name: YUBSUB live Spotify audio smoke
 on:
-  push:
-    branches: ["feature/spotify-source-adapters-v060"]
-    paths:
-      - ".github/workflows/live-spotify-smoke.yml"
-      - "scripts/live_spotify_smoke.py"
   workflow_dispatch:
 
 permissions:
