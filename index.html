@@ -236,6 +236,7 @@
       let jobId = null, pollTimer = null, busy = false, retries = 0, jobMode = "playlist", jobFormat = "mp3", jobSource = "youtube";
       let spotifyAvailable = false;
       let spotifySelections = Object.create(null);
+      let spotifyPreviewLink = "", spotifyPreviewData = null, spotifyPreviewPromise = null, previewingSpotify = false;
       const sourceRadios = Array.from(document.querySelectorAll('input[name="source"]'));
       const selectedSource = () => document.querySelector('input[name="source"]:checked')?.value || "youtube";
       const modeRadios = Array.from(document.querySelectorAll('input[name="mode"]'));
@@ -477,17 +478,48 @@
         }
       });
       el("form").addEventListener("submit",async event=>{
-        event.preventDefault();if(busy)return;
+        event.preventDefault();if(busy||previewingSpotify)return;
+        const link=el("url").value.trim();
+        if(selectedSource()==="spotify"){
+          // A strong match proceeds with one click. Only genuinely ambiguous
+          // results need another click to confirm the correct recording.
+          previewingSpotify=true;
+          el("go").disabled=true;
+          el("gotext").textContent="FINDING THE RIGHT RECORDING…";
+          try{
+            const preview=await loadSpotifyPreview(link);
+            if(!preview)return;
+            const unknown=preview.tracks.filter(t=>t.match &&
+              ["missing","rejected","unavailable"].includes(t.match.status));
+            if(selectedMode()==="single"&&unknown.length){
+              error("No reliable recording found. Try another song link.");
+              return;
+            }
+            const needsChoice=preview.tracks.some(t=>t.match?.status==="review" &&
+              !spotifySelections[t.url]);
+            if(needsChoice){
+              error("Choose the correct recording from the options below, then click Download Song.");
+              return;
+            }
+          }catch(e){
+            error("Could not match the Spotify song: "+e.message);
+            return;
+          }finally{
+            previewingSpotify=false;
+            updateModeUI();
+          }
+        }
+        clearError();
         clearTimeout(pollTimer);jobId=null;retries=0;startUI();
         const checked=document.querySelector('input[name="quality"]:checked');
         try{
-          const job=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source:jobSource,mode:jobMode,format:jobFormat,url:el("url").value.trim(),quality:checked?checked.value:"192",metadata:el("metadata").checked,match_overrides:jobSource==="spotify"?spotifySelections:{}})});
+          const job=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source:jobSource,mode:jobMode,format:jobFormat,url:link,quality:checked?checked.value:"192",metadata:el("metadata").checked,match_overrides:jobSource==="spotify"?spotifySelections:{}})});
           jobId=job.id;safeStore(jobId);await poll();
         }catch(e){error(e.message);el("system").textContent="READY TO RUN";end();}
       });
       el("url").addEventListener("input",()=>{
         if(busy)return;
-        spotifySelections=Object.create(null);
+        spotifySelections=Object.create(null);spotifyPreviewLink="";spotifyPreviewData=null;spotifyPreviewPromise=null;
         const link=el("url").value.trim();
         try {
           const u=new URL(link);
@@ -517,22 +549,13 @@
         spotifyAvailable=Boolean(info.spotify);
         updateModeUI();
       }).catch(()=>{spotifyAvailable=false;updateModeUI();});
-      // Preview uses the configured provider and never generates downloadable links in the DOM.
-      el("url").addEventListener("blur",async()=>{
-        if(busy||selectedSource()!=="spotify"||!spotifyAvailable)return;
-        const link=el("url").value.trim();
-        if(!link.startsWith("https://open.spotify.com/"))return;
-        try {
-          const preview=await api("/api/spotify/preview",{
-            method:"POST",headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({url:link,include_matches:true})
-          });
-          if(link!==el("url").value.trim())return;
+      // Preview matching results once per pasted URL. Reuse the pending call
+      // when blur and the Download button happen together.
+      function renderSpotifyPreview(preview){
           el("spotify-preview-title").textContent=preview.title||"SPOTIFY PREVIEW";
           el("spotify-preview-count").textContent=preview.tracks.length+" TRACKS";
           const list=el("spotify-preview-tracks");
           list.replaceChildren();
-          spotifySelections=Object.create(null);
           preview.tracks.slice(0,12).forEach((track,index)=>{
             const item=document.createElement("li");
             const title=document.createElement("div");
@@ -582,7 +605,35 @@
             list.append(more);
           }
           el("spotify-preview").hidden=false;
-        }catch(e){error("Spotify link: "+e.message);}
+
+      }
+      async function loadSpotifyPreview(link){
+        if(spotifyPreviewLink===link && spotifyPreviewData)return spotifyPreviewData;
+        if(spotifyPreviewLink===link && spotifyPreviewPromise)return spotifyPreviewPromise;
+        spotifyPreviewLink=link;
+        spotifyPreviewData=null;
+        spotifyPreviewPromise=api("/api/spotify/preview",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({url:link,include_matches:true})
+        }).then(preview=>{
+          if(el("url").value.trim()!==link)return null;
+          spotifyPreviewData=preview;
+          renderSpotifyPreview(preview);
+          return preview;
+        }).catch(e=>{
+          if(spotifyPreviewLink===link){
+            spotifyPreviewLink="";spotifyPreviewData=null;
+          }
+          throw e;
+        }).finally(()=>{spotifyPreviewPromise=null;});
+        return spotifyPreviewPromise;
+      }
+      el("url").addEventListener("blur",async()=>{
+        if(busy||selectedSource()!=="spotify"||!spotifyAvailable)return;
+        const link=el("url").value.trim();
+        if(!link.startsWith("https://open.spotify.com/"))return;
+        try{await loadSpotifyPreview(link);}
+        catch(e){if(!busy)error("Spotify link: "+e.message);}
       });
       el("cancel").addEventListener("click",async()=>{
         if(!jobId||!busy)return;el("cancel").disabled=true;
