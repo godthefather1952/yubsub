@@ -58,7 +58,7 @@ def _read_https(url, allowed_path, limit=_META_LIMIT):
     })
     with urlopen(request, timeout=16) as response:
         # Never follow a Spotify metadata redirect to an arbitrary host.
-        if response.url.split("?", 1)[0] != parsed_host:
+        if response.url.split("?", 1)[0] != url.split("?", 1)[0]:
             raise ValueError("Unexpected Spotify redirect.")
         body = response.read(limit + 1)
     if len(body) > limit:
