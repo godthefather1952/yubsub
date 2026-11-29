@@ -181,7 +181,8 @@ def _clean_youtube_title(title, reference_artist):
     # "Artist - Title (Official Audio)" => "Title". Keep live/remix
     # suffixes, which the version checker must explicitly validate.
     splits = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
-    if len(splits) == 2 and normalize(splits[0]) == normalize(reference_artist):
+    if len(splits) == 2 and (
+            not reference_artist or normalize(splits[0]) == normalize(reference_artist)):
         return splits[1], splits[0]
     return title, ""
 
@@ -200,10 +201,12 @@ def _youtube_candidate(raw, artist):
     trusted_artist = ""
     if parsed_artist:
         trusted_artist = parsed_artist
-    elif normalize(channel_artist) == normalize(artist):
+    elif artist and normalize(channel_artist) == normalize(artist):
         trusted_artist = artist
-    elif raw.get("artist") and normalize(raw["artist"]) == normalize(artist):
+    elif artist and raw.get("artist") and normalize(raw["artist"]) == normalize(artist):
         trusted_artist = artist
+    elif not artist and channel.endswith(" - Topic") and channel_artist:
+        trusted_artist = channel_artist
     # Do not fabricate an artist identity from an unrelated uploader channel.
     if not trusted_artist:
         return None
