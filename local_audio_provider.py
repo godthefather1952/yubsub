@@ -251,9 +251,12 @@ class LocalAudioProvider:
             if code and valid_isrc(item) == code:
                 priority = 10
             else:
-                title_overlap = len(set(title.split()) & set(local_title.split()))
+                left, right = set(title.split()), set(local_title.split())
+                overlap = len(left & right) / max(1, len(left | right))
                 ratio = SequenceMatcher(None, title, local_title).ratio()
-                if title_overlap == 0 and ratio < 0.65:
+                # A generic shared word (e.g. "Recording") is not evidence
+                # that two distinct titles should be search candidates.
+                if ratio < 0.72 and overlap < 0.75:
                     continue
                 if not artist and title != local_title:
                     continue
