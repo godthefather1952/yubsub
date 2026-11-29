@@ -60,7 +60,10 @@ def test_independent_provider_registration_and_preview(monkeypatch):
     class FirstPartySource:
         def metadata(self, link, max_tracks):
             return {"title": "Demo", "tracks": [{"url": link, "title": "Test"}]}
-        def fetch_track(self, link, destination, stop):
+        def search_candidates(self, track, maximum):
+            return [{"id":"demo:track", "title":track["title"], "artist":"Owner",
+                     "duration_ms":180000}]
+        def fetch_candidate(self, cid, destination, stop):
             Path(destination).write_bytes(b"DEMO")
     spotify.register_provider(FirstPartySource)
     try:
@@ -104,8 +107,13 @@ def test_worker_accepts_owned_source_audio_without_converter_sites(
         def metadata(self, link, max_tracks):
             return {"title": "Owned Collection", "tracks": [
                 {"url": TRACK, "title": "Song " + str(n),
-                 "artist": "Owner", "album": "Studio"} for n in range(count)]}
-        def fetch_track(self, track_url, destination, stopped):
+                 "artist": "Owner", "album": "Studio", "duration_ms":180000}
+                for n in range(count)]}
+        def search_candidates(self, track, maximum):
+            return [{"id":"owned:"+track["title"].replace(" ","_"),
+                     "title":track["title"], "artist":"Owner",
+                     "album":"Studio", "duration_ms":180000, "codec":"flac"}]
+        def fetch_candidate(self, candidate_id, destination, stopped):
             Path(destination).write_bytes(b"OWNED_TEST_SOURCE_AUDIO")
     folder = tmp_path / mode
     folder.mkdir()
@@ -126,8 +134,12 @@ def test_cancelled_job_removes_partial_files(monkeypatch, tmp_path):
     monkeypatch.setattr(spotify.shutil, "which", lambda exe: "/usr/bin/" + exe)
     class OwnedAudioSource:
         def metadata(self, link, max_tracks):
-            return {"title": "Demo", "tracks": [{"url": TRACK, "title": "A Song"}]}
-        def fetch_track(self, link, destination, stopped):
+            return {"title": "Demo", "tracks": [{"url": TRACK, "title": "A Song",
+                     "artist":"Singer", "duration_ms":180000}]}
+        def search_candidates(self, track, maximum):
+            return [{"id":"local:one", "title":"A Song", "artist":"Singer",
+                     "duration_ms":180000}]
+        def fetch_candidate(self, candidate_id, destination, stopped):
             Path(destination).write_bytes(b"PARTIAL")
             raise InterruptedError("cancelled")
     folder = tmp_path / "cancel"
@@ -144,7 +156,9 @@ def test_no_external_converter_dependency_or_tokens():
     assert "getTrackData" not in src
     assert "csrf-token" not in src
     assert "_PROVIDER_FACTORY" in src
-    assert "fetch_track" in src
+    assert "fetch_candidate" in src
+    assert "search_candidates" in src
+    assert "rank_matches" in src
 
 
 def test_source_tabs_and_copies_stay_in_sync():
