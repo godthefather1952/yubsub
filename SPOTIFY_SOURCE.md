@@ -1,93 +1,131 @@
-# YUBSUB 0.6 — Independent recording matcher (development)
+# YUBSUB 0.6 — Independent music matching and local audio retrieval
 
-YUBSUB has **no SpotMate or third-party converter-service dependency**. The
-Spotify source interface and a first-party recording-matching engine are
-separate from the production YouTube workflow.
+**Status: development PR #20, not released.**
 
-## Matching engine: music_matcher.py
+YUBSUB now has a real **first-party local audio catalog**, **recording
+matcher**, **secure file retrieval**, and a Spotify-link user interface.
+It does not use SpotMate, Spotify stream ripping, DRM decryption, or a third-
+party converter website. It can process audio **already owned or licensed by
+the user**, not arbitrary music from Spotify's streaming catalog.
 
-The ranking engine is pure Python and has no network or Spotify credentials.
-It accepts **reference track metadata** and **candidate recordings from an
-authorized, separately configured source catalog**. Its job is to choose the
-correct recording, not an approximately similar song.
+## Connect your audio library on a desktop app
 
-Matching signals and safeguards:
+1. Create the following folder:
 
-- **ISRC**, when available, is a strong recording identifier. Two conflicting
-  valid ISRCs block a match. Matching ISRCs never override contradictory
-  versions, widely different durations, or different artists.
-- **Title similarity** combines normalized Unicode text, token overlap, and
-  sequence similarity. Parenthetical version descriptors and feature credits
-  are compared separately.
-- **Artist**, with conservative handling of primary and guest credits.
-- **Duration**, with soft penalties and a hard mismatch boundary. Missing
-  duration will not automatically pass without matching ISRC evidence.
-- **Version exclusions:** live, remix, instrumental, karaoke, acoustic, demo,
-  cover, radio edit, extended, remastered, rerecorded, sped up, slowed and
-  clean recordings are not silently substituted for different versions.
-- **Explicit/clean flags** block contradictory editions when supplied.
-- **Album** supports confidence, but it isn't an absolute requirement because
-  songs appear on singles, reissues and compilations.
-- **Audio format** affects tie-breaking *only after identity*. Bitrate or
-  popularity never overrides recording identity.
+   - macOS: ~/Music/YUBSUB Library
+   - Windows: %USERPROFILE%\Music\YUBSUB Library
+   - ChromeOS Linux: ~/Music/YUBSUB Library
 
-Decisions:
-- auto: strong, unambiguous and corroborated recording; use without review.
-- review: plausible candidate(s) that need an explicit selection.
-- rejected: no candidate meets the minimum evidence score.
-- missing: no usable candidate in the configured catalog.
+2. Copy audio you have permission to use into this folder (subfolders are
+   supported). MP3, FLAC, WAV, M4A, OGG, Opus and AIFF can be indexed.
+   Files must have **track title and artist metadata**, or a recognizable
+   "Artist - Track Name" filename. For best results, include embedded ISRC
+   and release/album metadata.
+3. Restart YUBSUB. The desktop launchers enable the local library only when
+   this folder already exists; no other personal folders are scanned.
+4. Paste a Spotify track URL. The built-in Spotify public oEmbed service can
+   resolve a basic track title without developer credentials. Because the
+   public response may omit artist, duration and ISRC, YUBSUB will show a
+   **manual review** option for an otherwise exact title match; it will not
+   silently choose audio from incomplete metadata.
+5. To get precise verified matches and to import albums/playlists, create a
+   JSON metadata manifest in the same directory as the audio files.
 
-**The 0–100 score is a heuristic, NOT a calibrated probability.**
-Conservative thresholds are 93 for auto and 72 for review. Unit tests cover
-version collisions, ISRC and duration conflicts, ties, and untrusted IDs.
+For custom folders or advanced setup, set the environment variable
+YUBSUB_LOCAL_LIBRARY_DIR to an existing directory before launching YUBSUB.
+The public Render/web installation **does not** get access to your local
+library. The local library API only accepts loopback requests with an
+allowed same-origin browser context.
 
-## Provider interface
+## Manifest: yubsub-spotify.json
 
-A separately configured *first-party* provider implements the following
-three methods and is registered with spotify_source.register_provider():
+The built-in Spotify oEmbed endpoint is useful for the basic public display
+title, but does **not** expose a reliable complete playlist or album track
+listing. For playlist/album imports, YUBSUB uses a local manifest, which
+you may prepare from a playlist export or your own catalog. For example:
 
-    metadata(spotify_url, max_tracks) -> {
-        "title": "Collection",
-        "tracks": [{
-            "url": "https://open.spotify.com/track/...",
-            "title": "Song", "artist": "Artist",
-            "album": "Album", "duration_ms": 213000,
-            "isrc": "USABC2300123", "explicit": False
-        }]
+    {
+      "tracks": {
+        "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT": {
+          "title": "Example Recording",
+          "artist": "Example Artist",
+          "album": "Example Album",
+          "duration_ms": 219000,
+          "isrc": "USABC2300123",
+          "explicit": false
+        },
+        "https://open.spotify.com/track/0Lr4kGOYn9l83EjuK6cZFQ": {
+          "title": "Second Recording",
+          "artist": "Second Artist",
+          "duration_ms": 185000
+        }
+      },
+      "collections": {
+        "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M": {
+          "title": "My Playlist",
+          "tracks": [
+            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+            "https://open.spotify.com/track/0Lr4kGOYn9l83EjuK6cZFQ"
+          ]
+        },
+        "https://open.spotify.com/album/5uStDUB4nlmItpz2AYlFtd": {
+          "title": "Example Album",
+          "tracks": [
+            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
+          ]
+        }
+      }
     }
 
-    search_candidates(track_metadata, max_candidates) -> [
-        {"id": "local:recording-123", "title": "Song",
-         "artist": "Artist", "album": "Album",
-         "duration_ms": 213000, "isrc": "USABC2300123",
-         "codec": "flac", "source": "owned-library"}
-    ]
+These Spotify links are **sample placeholders**. Replace the IDs and metadata
+with the actual links to recordings in your authorized library. You cannot
+obtain audio from Spotify merely by listing a link in this manifest.
+Metadata from the manifest is used to identify local files; manifest keys
+are not filesystem paths.
 
-    fetch_candidate(candidate_id, destination_path, stop_event) -> None
+## How the catalog and matcher work
 
-Candidate IDs are opaque catalog keys, **never arbitrary audio URLs**.
-The separate source adapter handles authentication and acquisition of audio
-the user is authorized to save. The server re-searches and revalidates any
-manual candidate choice before audio retrieval.
+- The catalog scans only a dedicated opted-in folder and ignores symlinks.
+- Mutagen reads actual duration, title, artist, album and ISRC tags, with a
+  strict file-count and size limit. It assigns opaque local IDs instead of
+  revealing filesystem paths in the UI.
+- music_matcher.py ranks available recordings by normalized title, artist,
+  ISRC, duration and album, and rejects wrong versions (live, remixes, edits,
+  clean/explicit, demos, acoustic, rerecorded, instrumentals and covers).
+- Automatic matches require strong corroborating evidence and an unambiguous
+  score. A title-only Spotify preview **always** requires manual approval.
+- The backend **rechecks** any manual selection against a fresh match before
+  copying the corresponding file; the submitted ID is never interpreted as
+  a filepath or media URL.
+- Audio is copied from the local folder with cancellation and byte limits,
+  then the existing FFmpeg pipeline transcodes to MP3/FLAC/WAV and packages
+  playlists into ZIPs.
+- The catalog cache refreshes every 45 seconds or upon app restart.
 
-Without a configured provider, Spotify reports unavailable (HTTP 503).
-Neither music_matcher.py nor the UI decrypt Spotify streams or borrow another
-downloader's backend.
+The 0–100 matching score is a ranking heuristic, not a measured probability
+of correctness. No claim of Spotify's original compressed or lossless
+stream quality is made when audio comes from other sources.
 
-## User experience
+## First-party provider interface
 
-- Spotify links auto-switch YUBSUB to track/album/playlist modes.
-- Available providers can show ranked matches for the first 10 tracks in
-  previews, avoiding excessive catalog requests.
-- The high-confidence auto match proceeds. Ambiguous matches require review
-  and can be skipped.
-- The backend checks selected candidates again when the job starts.
-- Playlist jobs record unmatched tracks in the skipped-tracks.txt manifest.
-- MP3/FLAC/WAV, metadata, cancellation and ZIP handling reuse existing code.
+Other independently built and authorized audio catalogs can be added later
+without changing YUBSUB's UI or conversion job API by implementing:
 
-## Release criteria
+    metadata(spotify_url, max_tracks)
+    search_candidates(track_metadata, max_candidates)
+    fetch_candidate(opaque_candidate_id, destination_path, cancel_event)
 
-This is a **development PR**. An independently implemented metadata and
-authorized audio provider still needs to be attached and tested against real
-recordings before the Spotify source can be called functional. Live v0.5.1
-remains unchanged.
+and registering the provider with
+spotify_source.register_provider(YourProviderFactory).
+
+## Important limitations and release criteria
+
+- This is a **local-library workflow**, not general Spotify streaming-audio
+  downloading. The Spotify share URL identifies a recording; the audio comes
+  from the user's own library. There is no third-party converter dependency.
+- Albums and playlists need an exported manifest of their tracks. Spotify's
+  basic public oEmbed response alone cannot provide this information.
+- This development PR must pass the current Python regression suite and
+  desktop builds before any merge. Live tests with actual user-owned audio on
+  Mac, Windows and Chromebook are recommended before version 0.6 is released.
+- Production YUBSUB 0.5.1 remains unchanged.
