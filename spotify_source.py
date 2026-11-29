@@ -1,351 +1,236 @@
-"""Spotify URL parsing and replaceable audio-provider adapter for YUBSUB.
+"""First-party Spotify source interface for YUBSUB.
 
-The optional SpotMate provider uses the website's public-facing conversion flow
-without Spotify developer credentials. SpotMate is an unaffiliated service:
-its endpoints can change and availability/rights are not guaranteed. Disable
-it by leaving YUBSUB_SPOTMATE_ENABLED unset; the YouTube workflow is unchanged.
-No Spotify stream decryption or DRM bypass is implemented.
+This module contains NO third-party conversion-service integrations.
+A future locally controlled, authorized audio engine can register a provider
+implementing metadata() and fetch_track(). The Spotify option remains
+unavailable until that engine is actually configured. Existing YouTube jobs
+are completely independent.
 """
-import http.cookiejar
-import ipaddress
-import json
-import os
 import re
 import shutil
-import socket
 import subprocess
 import threading
 import time
 import zipfile
-from html.parser import HTMLParser
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener
 
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}")
 _SUPPORTED = {"track": "single", "playlist": "playlist", "album": "album"}
-_MAX_RESPONSE = 2 * 1024 * 1024
-_MAX_SOURCE = max(5, int(os.getenv("MAX_SPOTIFY_SOURCE_MB", "350"))) * 1024**2
+_PROVIDER_FACTORY = None
 
 
 def spotify_url(value):
-    """Return (canonical URL, mode), rejecting credentials, hosts and fragments."""
+    """Parse and canonicalize public Spotify sharing links without fetching them."""
     try:
         parsed = urlsplit(value.strip())
         if parsed.scheme != "https" or parsed.hostname != "open.spotify.com":
             return None
         if parsed.username or parsed.password or parsed.port not in (None, 443):
             return None
-        segments = [part for part in parsed.path.split("/") if part]
+        segments = [segment for segment in parsed.path.split("/") if segment]
         if len(segments) == 3 and re.fullmatch(r"intl-[a-zA-Z-]{2,12}", segments[0]):
             segments = segments[1:]
-        if len(segments) != 2 or segments[0] not in _SUPPORTED or not _SPOTIFY_ID.fullmatch(segments[1]):
+        if len(segments) != 2 or segments[0] not in _SUPPORTED:
             return None
-        return ("https://open.spotify.com/" + "/".join(segments), _SUPPORTED[segments[0]])
+        if not _SPOTIFY_ID.fullmatch(segments[1]):
+            return None
+        return ("https://open.spotify.com/" + "/".join(segments),
+                _SUPPORTED[segments[0]])
     except (AttributeError, ValueError):
         return None
 
 
+class SpotifySourceUnavailable(RuntimeError):
+    """No first-party Spotify retrieval engine is configured."""
+
+
+def register_provider(factory):
+    """Register an independently implemented source for the current process.
+
+    A provider must expose:
+      metadata(canonical_link, max_tracks) -> {'title','mode','tracks'}
+      fetch_track(canonical_track_link, destination_path, stop_event) -> None
+
+    It must fetch only audio the user is authorized to obtain. The provider
+    handles authentication, playback source, rights, and local acquisition.
+    No converter websites, Spotify credentials, or tokens are accepted here.
+    """
+    global _PROVIDER_FACTORY
+    if factory is not None and not callable(factory):
+        raise TypeError("A source provider factory must be callable.")
+    _PROVIDER_FACTORY = factory
+
+
 def enabled():
-    return os.getenv("YUBSUB_SPOTMATE_ENABLED", "").strip().lower() in ("1", "true", "yes")
+    return callable(_PROVIDER_FACTORY)
 
 
-class _CSRFMeta(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.token = ""
-    def handle_starttag(self, tag, attrs):
-        if tag.lower() != "meta":
-            return
-        fields = dict(attrs)
-        if fields.get("name") == "csrf-token":
-            self.token = fields.get("content", "")
+def get_provider():
+    if not enabled():
+        raise SpotifySourceUnavailable(
+            "A first-party Spotify audio engine has not been configured.")
+    provider = _PROVIDER_FACTORY()
+    if not callable(getattr(provider, "metadata", None)) or not callable(
+            getattr(provider, "fetch_track", None)):
+        raise TypeError("Spotify source must implement metadata and fetch_track.")
+    return provider
 
 
-def _public_https(url):
-    """Reject arbitrary local or internal hosts, IP literals and credentials."""
-    parsed = urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-        raise ValueError("Invalid HTTPS audio URL.")
-    if parsed.port not in (None, 443):
-        raise ValueError("Nonstandard audio ports are unsupported.")
-    host = parsed.hostname.rstrip(".")
-    if host.endswith((".local", ".internal", ".localhost")) or host == "localhost":
-        raise ValueError("Local audio URLs are blocked.")
-    try:
-        ipaddress.ip_address(host)
-        raise ValueError("Audio URLs cannot use IP literal hosts.")
-    except ValueError as ex:
-        if "Audio URLs cannot" in str(ex):
-            raise
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{1,251}[A-Za-z0-9]", host):
-        raise ValueError("Invalid audio host.")
-    for entry in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM):
-        if not ipaddress.ip_address(entry[4][0]).is_global:
-            raise ValueError("Private or reserved download addresses are blocked.")
-    return url
-
-
-class _SafeRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _public_https(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def _text(value):
+def _clean(value):
     return re.sub(r"\s+", " ", str(value or "")).strip()[:230]
 
 
-def _artist(value):
-    if isinstance(value, list):
-        return ", ".join(_text(x.get("name") if isinstance(x, dict) else x)
-                         for x in value if x)[:230]
-    if isinstance(value, dict):
-        return _text(value.get("name"))
-    return _text(value)
-
-
-def _tracks(metadata, canonical, mode, limit):
-    """Normalize provider-specific track/album/playlist payloads to our schema."""
-    if not isinstance(metadata, dict):
-        raise ValueError("Source returned invalid music metadata.")
-    if mode == "single":
-        rows = [metadata]
-    else:
-        group = metadata.get("tracks") or {}
-        rows = group.get("items", []) if isinstance(group, dict) else group
-        if not isinstance(rows, list):
-            raise ValueError("Spotify track listing is unavailable.")
-    entries = []
-    for row in rows[:limit]:
-        if not isinstance(row, dict):
+def normalize_preview(data, link, mode, maximum):
+    """Validate a provider result before letting it reach the UI or job worker."""
+    if not isinstance(data, dict):
+        raise ValueError("Audio source returned malformed metadata.")
+    raw = data.get("tracks")
+    if not isinstance(raw, list):
+        raise ValueError("Audio source did not provide a track list.")
+    tracks = []
+    for item in raw[:maximum]:
+        if not isinstance(item, dict):
             continue
-        track = row.get("track") or row
-        if not isinstance(track, dict):
+        parsed = spotify_url(str(item.get("url") or ""))
+        if parsed is None or parsed[1] != "single":
             continue
-        url = ((track.get("external_urls") or {}).get("spotify")
-               if isinstance(track.get("external_urls"), dict) else None)
-        raw_id = track.get("id")
-        if not url and isinstance(raw_id, str) and _SPOTIFY_ID.fullmatch(raw_id):
-            url = "https://open.spotify.com/track/" + raw_id
-        parsed = spotify_url(url or "")
-        if not parsed or parsed[1] != "single":
-            if mode == "single":
-                parsed = (canonical, "single")
-            else:
-                continue
-        album = track.get("album") or {}
-        album_name = _text(album.get("name")) if isinstance(album, dict) else _text(album)
-        cover = album.get("images") if isinstance(album, dict) else None
-        artwork = (cover[0].get("url") if isinstance(cover, list) and cover and
-                   isinstance(cover[0], dict) else "")
-        name = _text(track.get("name") or track.get("title"))
+        name = _clean(item.get("title"))
         if not name:
             continue
-        entries.append(dict(url=parsed[0], title=name,
-                            artist=_artist(track.get("artists") or track.get("artist")),
-                            album=album_name, thumbnail=artwork))
-    if not entries:
-        raise ValueError("No usable tracks were returned by the audio provider.")
-    return entries
+        tracks.append({"url": parsed[0], "title": name,
+                       "artist": _clean(item.get("artist")),
+                       "album": _clean(item.get("album")),
+                       "thumbnail": str(item.get("thumbnail") or "")[:1024]})
+    if not tracks:
+        raise ValueError("Source returned no valid tracks.")
+    if mode == "single" and len(tracks) != 1:
+        raise ValueError("A single-track link must return exactly one track.")
+    return {"title": _clean(data.get("title")) or "Spotify collection",
+            "mode": mode, "tracks": tracks}
 
 
-class SpotMateProvider:
-    """Optional provider; swap without changing the YUBSUB job API or interface."""
-    origin = "https://spotmate.online"
-
-    def __init__(self):
-        self.opener = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()),
-                                   _SafeRedirect())
-        self.token = None
-
-    def _send(self, path, payload=None):
-        headers = {"User-Agent": "YUBSUB/0.6 (Spotify source adapter)",
-                   "Accept": "application/json" if payload is not None else "text/html",
-                   "Referer": self.origin + "/",
-                   "Origin": self.origin}
-        if payload is not None:
-            if not self.token:
-                raise RuntimeError("Spotify provider session was not initialized.")
-            headers.update({"Content-Type": "application/json",
-                            "X-CSRF-TOKEN": self.token})
-        raw = json.dumps(payload).encode() if payload is not None else None
-        request = Request(self.origin + path, data=raw, headers=headers,
-                          method="POST" if payload is not None else "GET")
-        with self.opener.open(request, timeout=20) as response:
-            data = response.read(_MAX_RESPONSE + 1)
-        if len(data) > _MAX_RESPONSE:
-            raise ValueError("Spotify provider response was too large.")
-        return data
-
-    def connect(self):
-        parser = _CSRFMeta()
-        parser.feed(self._send("/").decode("utf-8", errors="replace"))
-        if not parser.token:
-            raise RuntimeError("Spotify provider session is unavailable.")
-        self.token = parser.token
-
-    def metadata(self, spotify_link, max_tracks=100):
-        if not self.token:
-            self.connect()
-        details = json.loads(self._send("/getTrackData",
-                                       {"spotify_url": spotify_link}))
-        canonical, mode = spotify_url(spotify_link) or (None, None)
-        if not canonical:
-            raise ValueError("Invalid Spotify link.")
-        tracks = _tracks(details, canonical, mode, max_tracks)
-        return dict(title=_text(details.get("name") or details.get("title") or
-                                ("Spotify Track" if mode == "single" else "Spotify Collection")),
-                    mode=mode, tracks=tracks)
-
-    def convert(self, canonical_track_url):
-        if spotify_url(canonical_track_url) is None or not canonical_track_url.startswith(
-                "https://open.spotify.com/track/"):
-            raise ValueError("The provider only accepts individual Spotify track URLs.")
-        if not self.token:
-            self.connect()
-        result = json.loads(self._send("/convert", {"urls": canonical_track_url}))
-        if not isinstance(result, dict):
-            raise RuntimeError("Provider returned invalid conversion details.")
-        link = result.get("url") or result.get("download_url")
-        if not isinstance(link, str) or not link.startswith("https://"):
-            raise RuntimeError("Provider did not return a usable audio download.")
-        return link
-
-
-def fetch_audio(url, destination, stopped, max_bytes=_MAX_SOURCE):
-    """Bounded HTTPS download with redirect checks and no arbitrary local paths."""
-    _public_https(url)
-    opener = build_opener(_SafeRedirect())
-    headers = {"User-Agent": "YUBSUB/0.6", "Accept": "audio/*,application/octet-stream"}
-    with opener.open(Request(url, headers=headers), timeout=30) as response:
-        _public_https(response.url)
-        kind = response.headers.get("Content-Type", "").lower().split(";")[0]
-        if kind.startswith("text/") or kind in ("application/json", "text/html"):
-            raise ValueError("Provider returned a webpage rather than audio.")
-        size = int(response.headers.get("Content-Length", "0") or 0)
-        if size > max_bytes:
-            raise ValueError("Source audio exceeds the configured limit.")
-        total = 0
-        with open(destination, "wb") as out:
-            while True:
-                if stopped.is_set():
-                    raise InterruptedError("cancelled")
-                block = response.read(64 * 1024)
-                if not block:
-                    break
-                total += len(block)
-                if total > max_bytes:
-                    raise ValueError("Source audio exceeded the configured limit.")
-                out.write(block)
-    if not total:
-        raise ValueError("Provider delivered an empty audio file.")
-    return total
+def preview(link, maximum):
+    parsed = spotify_url(link)
+    if not parsed:
+        raise ValueError("Invalid Spotify URL.")
+    provider = get_provider()
+    return normalize_preview(provider.metadata(parsed[0], maximum),
+                             parsed[0], parsed[1], maximum)
 
 
 def transcode(source, target, fmt, bitrate):
-    """Reuse YUBSUB's installed FFmpeg for all output formats."""
-    codec = {"mp3": ["-c:a", "libmp3lame", "-b:a", str(bitrate) + "k"],
-             "flac": ["-c:a", "flac"],
-             "wav": ["-c:a", "pcm_s16le"]}[fmt]
+    """Convert locally obtained audio with FFmpeg; independent of the source."""
+    codec = {
+        "mp3": ["-c:a", "libmp3lame", "-b:a", str(bitrate) + "k"],
+        "flac": ["-c:a", "flac"],
+        "wav": ["-c:a", "pcm_s16le"],
+    }[fmt]
     command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
                "-y", "-i", str(source), "-map", "0:a:0", "-vn",
                *codec, str(target)]
     try:
         subprocess.run(command, check=True, timeout=180, capture_output=True)
     except subprocess.CalledProcessError as exc:
-        raise RuntimeError("Source audio could not be converted.") from exc
+        raise RuntimeError("The supplied source audio could not be converted.") from exc
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("Audio conversion timed out.") from exc
     if not target.is_file() or target.stat().st_size <= 0:
-        raise RuntimeError("Audio provider did not produce playable audio.")
+        raise RuntimeError("Audio conversion produced no file.")
 
 
-def run_spotify_job(job, provider_factory=SpotMateProvider):
-    """Independent Spotify worker; existing YouTube worker is unchanged."""
+def run_spotify_job(job, provider_factory=None):
+    """Run a Spotify-linked job through a first-party audio source only."""
     import app as backend
 
     folder = Path(job["directory"])
     try:
-        if not enabled():
-            raise RuntimeError("Spotify audio provider is not enabled.")
+        if provider_factory is None:
+            provider = get_provider()
+        else:
+            provider = provider_factory()
         if not shutil.which("ffmpeg"):
             raise RuntimeError("FFmpeg is not installed.")
-        fmt = job["format"]
+        audio_format = job["format"]
         max_track = {"mp3": backend.MAX_TRACK,
                      "flac": backend.MAX_FLAC_TRACK,
-                     "wav": backend.MAX_WAV_TRACK}[fmt]
+                     "wav": backend.MAX_WAV_TRACK}[audio_format]
         backend.update(job, status="reading")
-        provider = provider_factory()
-        data = provider.metadata(job["url"], backend.MAX_TRACKS)
-        if data["mode"] != job["mode"]:
-            raise ValueError("Spotify link does not match the selected mode.")
-        entries = data["tracks"]
-        title = backend.safe_name(data["title"], "Spotify collection")
+        parsed = spotify_url(job["url"])
+        if not parsed or parsed[1] != job["mode"]:
+            raise ValueError("Spotify URL does not match the requested mode.")
+        result = normalize_preview(provider.metadata(parsed[0], backend.MAX_TRACKS),
+                                   parsed[0], parsed[1], backend.MAX_TRACKS)
+        entries = result["tracks"]
+        title = backend.safe_name(result["title"], "Spotify collection")
         backend.update(job, status="downloading", title=title, total=len(entries))
-        files = []
-        total_bytes = 0
-        for index, entry in enumerate(entries, 1):
+        ready = []
+        total_size = 0
+        for index, track in enumerate(entries, 1):
             backend.check_cancel(job)
-            name = backend.safe_name(entry["title"], "Track " + str(index))
+            name = backend.safe_name(track["title"], "Track " + str(index))
             label = name if job["mode"] == "single" else f"{index:03d} - {name}"
-            backend.update(job, done=index-1, current=name, track_percent=0)
-            raw = folder / (label + ".source")
-            output = folder / (label + "." + fmt)
+            backend.update(job, done=index - 1, current=name, track_percent=0)
+            source = folder / (label + ".source")
+            output = folder / (label + "." + audio_format)
             try:
-                media_url = provider.convert(entry["url"])
+                provider.fetch_track(track["url"], source, job["stop"])
                 backend.check_cancel(job)
-                fetch_audio(media_url, raw, job["stop"])
+                if not source.is_file() or source.stat().st_size == 0:
+                    raise ValueError("The audio source returned an empty track.")
+                transcode(source, output, audio_format, job["quality"])
                 backend.check_cancel(job)
-                transcode(raw, output, fmt, job["quality"])
-                backend.check_cancel(job)
-                if output.stat().st_size > max_track:
+                size = output.stat().st_size
+                if size > max_track:
                     raise ValueError("Track exceeded the output size limit.")
-                if total_bytes + output.stat().st_size > backend.MAX_TOTAL:
+                if total_size + size > backend.MAX_TOTAL:
                     output.unlink(missing_ok=True)
-                    job["failed"].append(label + ": archive size limit reached")
+                    with backend.LOCK:
+                        job["failed"].append(label + ": archive size limit reached")
                     break
                 if job.get("metadata", True):
                     try:
-                        details = {"title": name, "artist": entry["artist"],
-                                   "album": entry["album"]}
-                        tagged = backend.tag_audio(output, fmt, details, details)
+                        details = {"title": name, "artist": track["artist"],
+                                   "album": track["album"]}
+                        tagged = backend.tag_audio(output, audio_format, details, details)
                         with backend.LOCK:
-                            job["tagged"].append(tagged)
+                            job.setdefault("tagged", []).append(tagged)
                     except Exception as exc:
-                        backend.app.logger.warning("Spotify audio tagging failed: %s", exc)
-                files.append(output)
-                total_bytes += output.stat().st_size
-                backend.update(job, succeeded=len(files))
+                        backend.app.logger.warning("Audio tagging failed: %s", exc)
+                ready.append(output)
+                total_size += size
+                backend.update(job, succeeded=len(ready))
             except InterruptedError:
                 raise
             except Exception as exc:
-                backend.app.logger.warning("Spotify track failed: %s", exc)
+                backend.app.logger.warning("Spotify-linked track failed: %s", exc)
                 with backend.LOCK:
                     job["failed"].append(label + ": " + backend.readable_error(exc))
                 output.unlink(missing_ok=True)
             finally:
-                raw.unlink(missing_ok=True)
+                source.unlink(missing_ok=True)
                 backend.update(job, done=index, track_percent=0)
         backend.check_cancel(job)
-        if not files:
-            raise RuntimeError("No Spotify tracks could be downloaded. " +
-                               (job["failed"][0] if job["failed"] else "Provider unavailable."))
+        if not ready:
+            first = job["failed"][0] if job["failed"] else "No available audio."
+            raise RuntimeError("No authorized audio tracks could be processed. " + first)
         if job["mode"] == "single":
-            backend.update(job, status="complete", archive=str(files[0]),
+            backend.update(job, status="complete", archive=str(ready[0]),
                            current="", finished=time.time(), track_percent=100)
             return
-        backend.update(job, status="zipping", current="Packaging " + fmt.upper() + " files")
+        backend.update(job, status="zipping",
+                       current="Packaging " + audio_format.upper() + " files")
         archive = folder / (title + ".zip")
-        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED, allowZip64=True) as bundle:
-            for audio in files:
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED,
+                             allowZip64=True) as bundle:
+            for path in ready:
                 backend.check_cancel(job)
-                bundle.write(audio, audio.name)
+                bundle.write(path, path.name)
             if job["failed"]:
-                bundle.writestr("skipped-tracks.txt", "\n".join(job["failed"]) + "\n")
-        for audio in files:
-            audio.unlink(missing_ok=True)
+                bundle.writestr("skipped-tracks.txt",
+                                "\n".join(job["failed"]) + "\n")
+        for path in ready:
+            path.unlink(missing_ok=True)
         backend.update(job, status="complete", archive=str(archive),
                        current="", finished=time.time(), track_percent=100)
     except InterruptedError:
