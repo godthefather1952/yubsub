@@ -162,6 +162,41 @@ def test_no_external_converter_dependency_or_tokens():
     assert "rank_matches" in src
 
 
+
+def test_flask_preview_exposes_verified_catalog_match_and_rejects_forged_choice(monkeypatch):
+    monkeypatch.setattr(spotify, "_PROVIDER_FACTORY", None)
+    class OwnedCatalog:
+        def metadata(self, link, maximum):
+            return {"title":"Library",
+                    "tracks":[{"url":TRACK, "title":"A Song",
+                               "artist":["Owner", {"name":"Guest"}],
+                               "album":"Studio", "isrc":"USABC2300123",
+                               "duration_ms":180000}]}
+        def search_candidates(self, track, maximum):
+            return [{"id":"owned:recording1", "title":"A Song",
+                     "artist":"Owner, Guest", "album":"Studio",
+                     "isrc":"USABC2300123", "duration_ms":180000}]
+        def fetch_candidate(self, candidate_id, dest, stopped):
+            Path(dest).write_bytes(b"DEMO_AUDIO")
+    spotify.register_provider(OwnedCatalog)
+    try:
+        client=app.app.test_client()
+        response=client.post("/api/spotify/preview",
+            json={"url":TRACK, "include_matches":True})
+        assert response.status_code==200,response.json
+        track=response.json["tracks"][0]
+        assert track["artist"]=="Owner, Guest"
+        assert track["match"]["status"]=="auto"
+        assert track["match"]["best"]["id"]=="owned:recording1"
+        invalid=client.post("/api/jobs",json={
+            "source":"spotify","url":TRACK,"mode":"single",
+            "match_overrides":{TRACK:"https://untrusted.invalid/file"}})
+        assert invalid.status_code==400
+        assert "selection" in invalid.json["error"].lower()
+    finally:
+        spotify.register_provider(None)
+
+
 def test_source_tabs_and_copies_stay_in_sync():
     root = Path(__file__).resolve().parents[1]
     website = (root / "index.html").read_text()
