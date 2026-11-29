@@ -15,7 +15,7 @@ import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from music_matcher import MAX_CANDIDATES, rank_matches, select_match
+from music_matcher import MAX_CANDIDATES, rank_matches, select_match, similar, base_title, version_tags, REVIEW
 
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}")
 _SUPPORTED = {"track": "single", "playlist": "playlist", "album": "album"}
@@ -66,14 +66,21 @@ def register_provider(factory):
 
 
 def enabled():
-    return callable(_PROVIDER_FACTORY)
+    if callable(_PROVIDER_FACTORY):
+        return True
+    from local_audio_provider import available
+    return available()
 
 
 def get_provider():
-    if not enabled():
-        raise SpotifySourceUnavailable(
-            "A first-party Spotify audio engine has not been configured.")
-    provider = _PROVIDER_FACTORY()
+    if callable(_PROVIDER_FACTORY):
+        provider = _PROVIDER_FACTORY()
+    else:
+        from local_audio_provider import available, get_provider as local_provider
+        if not available():
+            raise SpotifySourceUnavailable(
+                "Connect a local audio library to enable source matching.")
+        provider = local_provider()
     required = ("metadata", "search_candidates", "fetch_candidate")
     if any(not callable(getattr(provider, method, None)) for method in required):
         raise TypeError("Spotify source must implement metadata, search_candidates "
@@ -127,7 +134,8 @@ def normalize_preview(data, link, mode, maximum):
                        "duration_ms": duration,
                        "isrc": _clean(item.get("isrc")),
                        "version": _clean(item.get("version")),
-                       "explicit": explicit if isinstance(explicit, bool) else None})
+                       "explicit": explicit if isinstance(explicit, bool) else None,
+                       "metadata_source": _clean(item.get("metadata_source"))})
     if not tracks:
         raise ValueError("Source returned no valid tracks.")
     if mode == "single" and len(tracks) != 1:
@@ -137,8 +145,32 @@ def normalize_preview(data, link, mode, maximum):
 
 
 def match_track(provider, track):
-    """Search the independent source inventory and rank actual recordings."""
+    """Search catalog; never guess a recording from incomplete Spotify metadata."""
     candidates = provider.search_candidates(track, MAX_CANDIDATES)
+    if track.get("metadata_source") == "spotify-oembed" and not track.get("artist"):
+        # The public title-only embed doesn't verify artist or duration.
+        # Require an explicit selection, not a fabricated automatic match.
+        acceptable = []
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                continue
+            if (similar(base_title(track.get("title")),
+                        base_title(candidate.get("title"))) < .90 or
+                    version_tags(track.get("title")) !=
+                    version_tags(candidate.get("title"))):
+                continue
+            row = {"id": candidate.get("id"), "title": candidate.get("title"),
+                   "artist": candidate.get("artist"), "score": REVIEW,
+                   "rejected": False, "reasons": [],
+                   "source": candidate.get("source") or "local-library"}
+            if isinstance(row["id"], str) and row["id"].startswith("local:"):
+                acceptable.append(row)
+        return {"status": "review" if acceptable else "missing",
+                "best": acceptable[0] if acceptable else None,
+                "confidence": REVIEW if acceptable else 0,
+                "candidates": acceptable[:5],
+                "reason": "Public Spotify previews lack reliable recording "
+                          "metadata; choose the exact local recording."}
     return rank_matches(track, candidates)
 
 
