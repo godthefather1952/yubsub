@@ -40,6 +40,11 @@ def configure_runtime():
     os.environ.setdefault("MAX_TRACKS", "200")
     os.environ.setdefault("MAX_ARCHIVE_MB", "1200")
     os.environ.setdefault("MAX_ACTIVE_JOBS", "1")
+    # An explicitly created user folder enables a local-only, first-party
+    # music catalog without scanning the rest of the user's music collection.
+    local_library = Path.home() / "Music" / "YUBSUB Library"
+    if local_library.is_dir():
+        os.environ.setdefault("YUBSUB_LOCAL_LIBRARY_DIR", str(local_library))
 
 
 def _backend():
