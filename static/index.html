@@ -156,7 +156,7 @@
             <div class="field-head"><span class="mode-heading"><span class="num">00 /</span> AUDIO SOURCE</span><span class="field-help">Auto-detects pasted links</span></div>
             <div class="mode-grid source-grid" role="radiogroup" aria-label="Audio source">
               <label class="mode-option"><input type="radio" name="source" value="youtube" checked><span><b>YOUTUBE</b><small>VIDEO + MUSIC</small></span></label>
-              <label class="mode-option"><input type="radio" name="source" value="spotify"><span><b>SPOTIFY</b><small>MATCH LOCAL LIBRARY</small></span></label>
+              <label class="mode-option"><input type="radio" name="source" value="spotify"><span><b>SPOTIFY</b><small>AUTO-MATCH AUDIO</small></span></label>
             </div>
             <p class="note source-note" id="source-note">YouTube conversion engine ready.</p>
             <div class="field-head"><span class="mode-heading"><span class="num">01 /</span> CONVERSION MODE</span><span class="field-help">Choose what to download</span></div>
@@ -248,12 +248,16 @@
         el("single-mode-title").textContent=spotify?"SINGLE TRACK":"SINGLE VIDEO";
         el("url-source-help").textContent=spotify?"Spotify track, album or playlist":"YouTube or YouTube Music";
         el("source-note").textContent=spotify
-          ? spotifyAvailable?"LOCAL LIBRARY CONNECTED. Matching your own audio files only; add a track manifest for full playlist and album support.":"Create a folder called YUBSUB Library in Music, add audio files, then restart YUBSUB to enable local matching."
-          : "YouTube conversion engine ready.";
+          ? spotifyAvailable
+            ? "Paste a Spotify link. YUBSUB finds a matching recording using its YouTube audio engine. No Spotify stream ripping."
+            : "Spotify matching is temporarily unavailable."
+          : "Paste a YouTube link to convert audio.";
         el("linklabel").textContent = spotify ? (one?"PASTE TRACK LINK":album?"PASTE ALBUM LINK":"PASTE PLAYLIST LINK") : (one?"PASTE VIDEO LINK":"PASTE PLAYLIST LINK");
         el("url").placeholder = spotify ? (one?"https://open.spotify.com/track/...":album?"https://open.spotify.com/album/...":"https://open.spotify.com/playlist/...") : (one?"https://youtube.com/watch?v=...":"https://youtube.com/playlist?list=...");
         el("modehint").textContent = spotify
-          ? (one?"Retrieve one Spotify-linked track with the configured audio source.":"Retrieve a Spotify "+(album?"album":"playlist")+" through the configured audio provider.")
+          ? (one
+              ? "YUBSUB matches the song and exports audio as "+fmt+". The source recording may differ from Spotify."
+              : "Match tracks from the "+(album?"album":"playlist")+" and save a "+fmt+" ZIP.")
           : (one?"Download one video directly as a "+fmt+" file.":"Download multiple videos as "+fmt+" files inside one ZIP archive.");
         el("playlist-format-hint").textContent=fmt+" ZIP ARCHIVE";
         el("single-format-hint").textContent="ONE "+fmt+" FILE";
@@ -264,7 +268,8 @@
           : "MP3 is best for everyday listening and sharing.";
         el("quality-section").hidden = fmt!=="MP3";
         if (!busy) el("gotext").textContent = spotify && !spotifyAvailable
-          ? "SPOTIFY SOURCE UNAVAILABLE"
+          ? "SPOTIFY UNAVAILABLE"
+          : spotify && one ? "DOWNLOAD SONG · "+fmt
           : one ? "DOWNLOAD MY " + fmt : "BUILD MY " + fmt + " ZIP";
         if(!busy)el("go").disabled=NEEDS_API||(spotify&&!spotifyAvailable);
       };
@@ -275,7 +280,7 @@
       const clearError = () => { el("error").hidden = true; el("error").textContent = ""; };
       const meter = value => { const n = Math.max(0,Math.min(100,Math.round(value))); el("fill").style.width = n + "%"; el("percent").textContent = n + "%"; el("progress").setAttribute("aria-valuenow",String(n)); };
       const end = () => { busy=false; el("go").disabled=false; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=false); updateModeUI(); el("cancel").hidden=true; };
-      const startUI = () => { jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
+      const startUI = () => { jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobSource==="spotify"?"MATCHING & DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
       async function api(path, options) { const r=await fetch(apiUrl(path),{cache:"no-store",...options}); const data=await r.json().catch(()=>({})); if(!r.ok) throw Error(data.error||("Server returned "+r.status)); return data; }
       function skipped(items) { const list=el("skiplist"); list.replaceChildren(); if(!items||!items.length){el("skipped").hidden=true;return;} for(const message of items){const li=document.createElement("li");li.textContent=message;list.append(li);} el("skiptitle").textContent=items.length+" skipped track(s)"; el("skipped").hidden=false; }
       function next() { clearTimeout(pollTimer); pollTimer=setTimeout(poll,1300); }
@@ -572,7 +577,7 @@
             list.append(more);
           }
           el("spotify-preview").hidden=false;
-        }catch(e){error("Spotify preview: "+e.message);}
+        }catch(e){error("Spotify link: "+e.message);}
       });
       el("cancel").addEventListener("click",async()=>{
         if(!jobId||!busy)return;el("cancel").disabled=true;
