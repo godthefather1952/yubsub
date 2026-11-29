@@ -156,7 +156,7 @@
             <div class="field-head"><span class="mode-heading"><span class="num">00 /</span> AUDIO SOURCE</span><span class="field-help">Auto-detects pasted links</span></div>
             <div class="mode-grid source-grid" role="radiogroup" aria-label="Audio source">
               <label class="mode-option"><input type="radio" name="source" value="youtube" checked><span><b>YOUTUBE</b><small>VIDEO + MUSIC</small></span></label>
-              <label class="mode-option"><input type="radio" name="source" value="spotify"><span><b>SPOTIFY</b><small>TRACKS + PLAYLISTS</small></span></label>
+              <label class="mode-option"><input type="radio" name="source" value="spotify"><span><b>SPOTIFY</b><small>MATCH LOCAL LIBRARY</small></span></label>
             </div>
             <p class="note source-note" id="source-note">YouTube conversion engine ready.</p>
             <div class="field-head"><span class="mode-heading"><span class="num">01 /</span> CONVERSION MODE</span><span class="field-help">Choose what to download</span></div>
@@ -248,7 +248,7 @@
         el("single-mode-title").textContent=spotify?"SINGLE TRACK":"SINGLE VIDEO";
         el("url-source-help").textContent=spotify?"Spotify track, album or playlist":"YouTube or YouTube Music";
         el("source-note").textContent=spotify
-          ? spotifyAvailable?"Spotify provider enabled. Audio retrieval is handled by an independent source adapter.":"Spotify provider is not configured on this installation."
+          ? spotifyAvailable?"LOCAL LIBRARY CONNECTED. Matching your own audio files only; add a track manifest for full playlist and album support.":"Create a folder called YUBSUB Library in Music, add audio files, then restart YUBSUB to enable local matching."
           : "YouTube conversion engine ready.";
         el("linklabel").textContent = spotify ? (one?"PASTE TRACK LINK":album?"PASTE ALBUM LINK":"PASTE PLAYLIST LINK") : (one?"PASTE VIDEO LINK":"PASTE PLAYLIST LINK");
         el("url").placeholder = spotify ? (one?"https://open.spotify.com/track/...":album?"https://open.spotify.com/album/...":"https://open.spotify.com/playlist/...") : (one?"https://youtube.com/watch?v=...":"https://youtube.com/playlist?list=...");
