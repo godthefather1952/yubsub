@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 import yt_dlp
 from flask import Flask, jsonify, request, send_file
 from music_metadata import tag_audio
-from spotify_source import spotify_url, enabled as spotify_enabled, SpotMateProvider, run_spotify_job
+from spotify_source import spotify_url, enabled as spotify_enabled, preview as spotify_preview_result, run_spotify_job
 
 ROOT = Path(__file__).resolve().parent
 app = Flask(__name__)
@@ -371,7 +371,7 @@ def health():
 @app.get("/api/sources")
 def sources():
     return jsonify(youtube=True, spotify=spotify_enabled(),
-                   spotify_mode="third_party_provider" if spotify_enabled() else "disabled")
+                   spotify_mode="first_party_engine" if spotify_enabled() else "disabled")
 
 
 @app.post("/api/spotify/preview")
@@ -385,7 +385,7 @@ def spotify_preview():
     if not spotify_enabled():
         return jsonify(error="Spotify source provider is not enabled on this YUBSUB installation."), 503
     try:
-        result = SpotMateProvider().metadata(match[0], MAX_TRACKS)
+        result = spotify_preview_result(match[0], MAX_TRACKS)
         return jsonify(source="spotify", title=result["title"],
                        mode=result["mode"], tracks=result["tracks"])
     except Exception as exc:
