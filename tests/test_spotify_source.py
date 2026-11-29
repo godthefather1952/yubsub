@@ -45,6 +45,7 @@ def test_preview_normalizes_only_valid_tracks():
     assert result["tracks"] == [{
         "url": TRACK, "title": "A Song", "artist": "Artist",
         "album": "Album", "thumbnail": "https://images.example/cover.jpg",
+        "duration_ms": None, "isrc": "", "version": "", "explicit": None,
     }]
     with pytest.raises(ValueError):
         spotify.normalize_preview({"tracks": []}, ALBUM, "album", 10)
