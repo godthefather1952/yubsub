@@ -54,6 +54,7 @@ def test_preview_normalizes_only_valid_tracks():
 
 def test_independent_provider_registration_and_preview(monkeypatch):
     monkeypatch.setattr(spotify, "_PROVIDER_FACTORY", None)
+    monkeypatch.setenv("YUBSUB_SPOTIFY_DISABLED", "1")
     assert not spotify.enabled()
     with pytest.raises(spotify.SpotifySourceUnavailable):
         spotify.get_provider()
@@ -76,7 +77,8 @@ def test_independent_provider_registration_and_preview(monkeypatch):
     assert not spotify.enabled()
 
 
-def test_unconfigured_provider_blocks_spotify_but_not_youtube(monkeypatch):
+def test_disabled_spotify_source_blocks_jobs_but_not_youtube(monkeypatch):
+    monkeypatch.setenv("YUBSUB_SPOTIFY_DISABLED", "1")
     monkeypatch.setattr(spotify, "_PROVIDER_FACTORY", None)
     client = app.app.test_client()
     assert client.get("/api/sources").json == {
