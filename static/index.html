@@ -266,7 +266,7 @@
         if (!busy) el("gotext").textContent = spotify && !spotifyAvailable
           ? "SPOTIFY SOURCE UNAVAILABLE"
           : one ? "DOWNLOAD MY " + fmt : "BUILD MY " + fmt + " ZIP";
-        if(!busy)el("go").disabled=spotify&&!spotifyAvailable;
+        if(!busy)el("go").disabled=NEEDS_API||(spotify&&!spotifyAvailable);
       };
       [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.addEventListener("change", () => { el("spotify-preview").hidden=true; spotifySelections=Object.create(null); updateModeUI(); clearError(); }));
       const safeStore = (value) => { try { if(value) sessionStorage.setItem(JOB_KEY,value); else sessionStorage.removeItem(JOB_KEY); } catch {} };
