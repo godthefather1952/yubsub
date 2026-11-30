@@ -71,8 +71,14 @@ def local_only():
 
 
 def enabled():
-    return callable(_PROVIDER_FACTORY) or local_only() or (
-        os.getenv("YUBSUB_SPOTIFY_DISABLED") != "1")
+    # Hosted-server YouTube downloads failed live verification because YouTube
+    # challenges cloud runner IPs. Keep the public Render backend on its proven
+    # YouTube-only behavior until an explicit hosted audio validation succeeds.
+    if os.getenv("YUBSUB_SPOTIFY_DISABLED") == "1":
+        return False
+    if os.getenv("RENDER") and os.getenv("YUBSUB_SPOTIFY_HOSTED_ENABLED") != "1":
+        return False
+    return callable(_PROVIDER_FACTORY) or local_only() or True
 
 
 def get_provider():
