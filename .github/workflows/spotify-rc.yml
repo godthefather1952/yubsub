@@ -35,16 +35,16 @@ jobs:
             exit 1
           fi
         env:
-          GH_${{ github.token }}: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
 
       - name: Wait for five successful CI workflows on exact source commit
         env:
-          GH_${{ github.token }}: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/wait_for_rc_checks.py
 
       - name: Retrieve verified test binaries
         env:
-          GH_${{ github.token }}: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p downloaded release-assets
@@ -94,7 +94,7 @@ jobs:
 
       - name: Publish clearly labeled prerelease without altering v0.5.1
         env:
-          GH_${{ github.token }}: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh release create yubsub-v0.6.0-rc.1 release-assets/* \
