@@ -1,26 +1,27 @@
-# YUBSUB Desktop v0.5.1 — WAV support across desktop platforms
+# YUBSUB Desktop v0.6.0 — Spotify Link Matching (Release Candidate)
 
-## New in v0.5.1
-- Adds **WAV (16-bit PCM)** export for single YouTube videos and multi-track playlists.
-- WAV keeps the source audio's sample rate and uses uncompressed PCM suitable for DAW editing.
-- Single WAV files use the existing native Save As dialog. Playlist WAVs are delivered as numbered files in a ZIP.
-- The format selector now offers MP3, FLAC and WAV. MP3 keeps its 128–320 kbps controls; WAV and FLAC do not present an MP3 bitrate.
-- WAV permits best-effort artist, title, album, release year and RIFF ID3 artwork metadata. Not every WAV player reads embedded artwork; MP3 and FLAC artwork behavior remains intact.
-- Raises format-specific WAV track-size limits while retaining archive safety limits.
+**Pre-release for manual desktop testing; not the latest stable release.**
 
-## Existing features preserved
-- Single and playlist modes, MP3 and FLAC conversion and ZIP packaging
-- Mac native clipboard Paste, MP3/FLAC/WAV Save As, progress, cancellation and skipped-track reporting
-- MusicBrainz identification, official artwork with thumbnail fallback
-- Secure Sparkle Ed25519 update verification, Update Now / Later and periodic update checks
+## New
+- Paste a Spotify track link; YUBSUB identifies the song and searches for a matching YouTube recording with the existing yt-dlp download engine.
+- Strong, unambiguous recordings can be selected automatically. Ambiguous versions require manual review; unmatched tracks are reported.
+- Album and playlist links are supported when their public Spotify embed exposes a usable track list.
+- The same conversion studio continues to support direct YouTube links, MP3, FLAC, WAV, ZIP files, track metadata and cover art.
+- No Spotify developer account, local library, converter website or SpotMate integration is required for the standard flow.
 
-## Update
-Users on a signed Sparkle-enabled prior release may use **Check for Updates**.
-The release contains Intel and Apple Silicon builds and must be signed with
-the **existing owner Ed25519 key**. Build and publish only after the cross-
-platform CI and on-device checks succeed. This version is not released until
-its official `mac-app-v0.5.1` GitHub Release exists.
+## Critical beta limitations
+- **This does not download original Spotify streaming audio.** It uses independently available YouTube audio, which may differ in mix, mastering and quality.
+- Live Spotify metadata and YouTube search tests passed, but on Linux and macOS GitHub-hosted networks, YouTube rejected actual audio retrieval with a sign-in/bot challenge.
+- It has **not yet been proven end-to-end on a normal user's desktop connection**. A downloaded file is never guaranteed.
+- Use only music and recordings you have permission to save. Respect the terms and rights of the audio source.
+- This is a **testing build, not a signed automatic updater release**. Existing signed update feeds remain pointed at the official stable releases.
 
-WAV conversion cannot restore quality already lost by compressed source audio.
-WAV files are substantially larger than MP3 and FLAC and can hit playlist
-size limits. Only download music or audio you are authorized to save.
+## Fallback
+The last confirmed stable version is **v0.5.1**, and its release tags and assets remain unchanged:
+- macOS: https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.5.1
+- Windows: https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.5.1
+- ChromeOS: https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.5.1
+
+Restore that version manually if a beta install does not work for you.
+
+See `LIVE_SPOTIFY_TEST_RESULTS.md` for recorded live verification and `RELEASE_CANDIDATE.md` for remaining acceptance criteria.
