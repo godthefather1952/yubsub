@@ -165,9 +165,19 @@ def test_remote_web_requests_cannot_access_local_files(music_folder):
 
 def test_cloud_never_exposes_local_library(music_folder, monkeypatch):
     monkeypatch.setenv("RENDER", "true")
+    monkeypatch.delenv("YUBSUB_SPOTIFY_HOSTED_ENABLED", raising=False)
     assert not local.available()
-    # Cloud can match public Spotify metadata against YouTube; it still
-    # cannot mount, index, or serve the user's own local music folder.
+    # Hosted audio retrieval was blocked in live CI. Do not advertise
+    # Spotify downloads on Render until explicitly verified/enabled.
+    sources = app.app.test_client().get("/api/sources").json
+    assert sources["spotify"] is False
+    assert sources["spotify_mode"] == "disabled"
+
+
+def test_hosted_spotify_requires_explicit_opt_in(music_folder, monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("YUBSUB_SPOTIFY_HOSTED_ENABLED", "1")
+    assert not local.available()
     sources = app.app.test_client().get("/api/sources").json
     assert sources["spotify"] is True
     assert sources["spotify_mode"] == "automatic_match"
