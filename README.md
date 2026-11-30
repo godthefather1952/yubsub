@@ -1,30 +1,29 @@
 # YUBSUB — Playlist in. Audio out.
 
-## WAV + unified signed update rollout — v0.5.1 (development)
+## Release channels and safe fallback
 
-The next shared YUBSUB release enables **MP3, FLAC and uncompressed 16-bit
-PCM WAV** for single-video downloads and playlist ZIPs. WAV uses the original
-audio's sample rate; source quality is limited by YouTube's compression.
-WAV files are larger, so separate WAV track-size limits are enforced.
-Music metadata and cover art are supported on a best-effort basis; many
-WAV players do not display embedded ID3 art.
+**Stable — v0.5.1:** This is the last publicly verified YUBSUB desktop release,
+with YouTube single/playlist conversion and MP3, FLAC, and WAV export.
 
-The shared conversion backend and interface power the Mac, Windows,
-ChromeOS Linux and website editions, but deploying the website and shipping
-desktop updates are different actions. Desktop packages are versioned
-v0.5.1 for all three OS targets. macOS uses Sparkle's signed daily updater,
-Windows checks signed releases daily and offers a verified installer, and
-ChromeOS checks signed releases daily and offers a verified .deb for explicit
-user installation. No platform silently installs updates.
+- [Download v0.5.1 for Mac](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.5.1)
+- [Download v0.5.1 for Windows](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.5.1)
+- [Download v0.5.1 for ChromeOS](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.5.1)
 
-**This is a development feature until CI, real-device QA, and signed release
-publishing complete.** Mac desktop's previously published v0.4.3 package
-remains the officially advertised download below; this document does not
-claim the new v0.5.1 packages have been released. To publish the web
-edition, deploy matching frontend and backend code from the consolidated
-branch (Render may still track a separate default branch).
+**Testing — v0.6.0 release candidate:** Adds Spotify song-link identification,
+recording matching against YouTube, and experimental desktop audio retrieval.
+Spotify is **metadata only**; audio comes from separately available YouTube
+recordings and is subject to source restrictions and applicable permissions.
 
+Live metadata and candidate search tests passed on Linux and macOS, but
+YouTube blocked the GitHub-hosted audio downloads with a sign-in/bot challenge.
+The complete Spotify-link download still requires verification on a user's
+desktop network. Therefore v0.6.0 is a **beta/prerelease, not the stable
+automatic update**. The hosted Render conversion backend keeps Spotify
+disabled by default until live source retrieval is verified.
 
+See [Release candidate and rollback notes](RELEASE_CANDIDATE.md) and
+[Live Spotify-link test evidence](LIVE_SPOTIFY_TEST_RESULTS.md). Stable
+release tags and update feeds for v0.5.1 are preserved.
 
 ## YUBSUB desktop app — ChromeOS Linux
 
