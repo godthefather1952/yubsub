@@ -30,10 +30,10 @@ jobs:
           for version in mac-app/VERSION windows-app/VERSION chromeos-app/VERSION; do
             test "$(tr -d '[:space:]' < "$version")" = "0.6.0"
           done
-          gh release view yubsub-v0.6.0-rc.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && {
+          if gh release view yubsub-v0.6.0-rc.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::RC release already exists; refusing to overwrite files."
             exit 1
-          } || true
+          fi
         env:
           GH_${{ github.token }}: ${{ github.token }}
 
