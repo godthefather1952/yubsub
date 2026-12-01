@@ -1,4 +1,11 @@
-# YUBSUB v0.6.0 Release Candidate 1 — Spotify Beta
+# YUBSUB v0.6.1 Release Candidate 1 — Spotify Beta
+
+## Changes in RC.1
+
+- Spotify tracks now automatically choose the highest-ranked compatible YouTube audio match with no review prompts.
+- Spotify cover artwork is embedded into the exported audio, and artist/album/year/track number tags are preserved when available.
+- The Spotify-specific tagging path prioritizes the original song information over mismatched YouTube metadata.
+- The previous Spotify beta `yubsub-v0.6.0-rc.1` remains available, alongside stable v0.5.1.
 
 ## Purpose
 
@@ -8,7 +15,7 @@ auto-update release. The previous **v0.5.1** remains available and unchanged.
 
 ### Quick beta test
 
-1. Install the v0.6.0 RC for your OS on a test machine. You may overwrite
+1. Install the v0.6.1 RC for your OS on a test machine. You may overwrite
    the current desktop app, so keep the old v0.5.1 download link.
 2. Paste a Spotify track share link; YUBSUB should detect it as a single track.
 3. Choose MP3, click **Download Song**, and review a candidate only if YUBSUB
@@ -58,9 +65,9 @@ Linux package manager. Save any in-progress conversions before switching.
 
 ### RC packaging and final version
 
-The candidate packages carry internal numeric desktop version **0.6.0** to
+The candidate packages carry internal numeric desktop version **0.6.1** to
 remain compatible with Sparkle, the Windows updater, and Debian packaging.
-The GitHub prerelease is labeled `yubsub-v0.6.0-rc.1` and **does not publish
+The GitHub prerelease is labeled `yubsub-v0.6.1-rc.1` and **does not publish
 signed auto-update manifests**. Stable users will not be auto-updated to RC.
 
 To avoid in-place update ambiguity for beta testers, when desktop QA is
