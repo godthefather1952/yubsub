@@ -8,7 +8,8 @@ Downloading is permitted only for audio the user is authorized to save.
 import json
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from threading import Lock
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlencode
@@ -298,6 +299,22 @@ class YoutubeMatchProvider:
     """First-party metadata + yt-dlp matching; no proprietary downloader API."""
     def __init__(self):
         self.eligible_ids = set()
+        self._track_metadata_cache = {}
+        self._track_metadata_lock = Lock()
+
+    def _cached_playlist_track(self, track):
+        """Reuse track metadata by Spotify ID across repeated playlist entries."""
+        track_id = track["url"].rsplit("/", 1)[-1]
+        with self._track_metadata_lock:
+            cached = self._track_metadata_cache.get(track_id)
+        if cached is not None:
+            return dict(cached)
+        enriched = _enrich_playlist_track(track)
+        # Don't indefinitely cache a transient Spotify network failure.
+        if enriched != track:
+            with self._track_metadata_lock:
+                self._track_metadata_cache[track_id] = dict(enriched)
+        return enriched
 
     def metadata(self, link, max_tracks):
         from spotify_source import spotify_url
@@ -314,11 +331,27 @@ class YoutubeMatchProvider:
             entity = parse_embed(_read_https(embed, "/embed/").decode("utf-8", "replace"))
             result = parse_entity(entity, canonical, mode, max_tracks)
             if mode == "playlist":
-                # A playlist can contain songs from completely different
-                # releases. Bound concurrency to four Spotify metadata reads.
-                with ThreadPoolExecutor(max_workers=4) as pool:
-                    result["tracks"] = list(pool.map(
-                        _enrich_playlist_track, result["tracks"]))
+                # Fetch each unique Spotify track at most once per playlist,
+                # with a bounded four-worker pool and an overall time budget.
+                # Slower/missing metadata must never block all song downloads.
+                tracks = result["tracks"]
+                unique = {item["url"]: item for item in tracks}
+                pool = ThreadPoolExecutor(max_workers=4)
+                try:
+                    futures = {url: pool.submit(self._cached_playlist_track, item)
+                               for url, item in unique.items()}
+                    done, _ = wait(futures.values(), timeout=48)
+                    resolved = {}
+                    for url, future in futures.items():
+                        if future in done:
+                            try:
+                                resolved[url] = future.result()
+                            except (ValueError, OSError, TypeError, KeyError):
+                                pass
+                    result["tracks"] = [dict(resolved.get(item["url"], item))
+                                        for item in tracks]
+                finally:
+                    pool.shutdown(wait=False, cancel_futures=True)
             return result
         except (ValueError, OSError, json.JSONDecodeError):
             # Public oEmbed is an official fallback for individual tracks.
