@@ -25,6 +25,15 @@ jobs:
         run: |
           python -m pip install -r requirements.txt playwright
           if ($LASTEXITCODE -ne 0) { throw "Dependency install failed" }
+      - name: Install the actual audio runtimes for a ready-state capture
+        shell: pwsh
+        run: |
+          choco install ffmpeg deno -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Windows audio runtimes could not be installed" }
+          where.exe ffmpeg
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg not on PATH" }
+          where.exe deno
+          if ($LASTEXITCODE -ne 0) { throw "Deno not on PATH" }
       - name: Capture rendered startup UI using Windows Microsoft Edge
         shell: pwsh
         run: |
