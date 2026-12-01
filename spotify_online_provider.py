@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 import yt_dlp
 
-from music_matcher import base_title, normalize, primary_artist
+from music_matcher import base_title, normalize, primary_artist, similar
 
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}\Z")
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
@@ -278,6 +278,11 @@ def _enrich_playlist_track(track):
             details = _oembed(url)["tracks"][0]
         except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError):
             return track
+    # A changed embed template can accidentally return a collection page.
+    # Never attach its cover to a different song.
+    if details.get("title") and similar(base_title(details["title"]),
+                                         base_title(track["title"])) < .85:
+        return track
     result = dict(track)
     for key in ("album", "thumbnail", "release_date", "track_number", "isrc"):
         if details.get(key):
