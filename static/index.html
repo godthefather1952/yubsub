@@ -59,9 +59,9 @@
     #url::placeholder{color:#767878}
     .paste{border:1px solid #545453;background:#26282b;color:#f3f1e6;border-radius:9px;font-size:11px;font-weight:850;padding:12px 15px;white-space:nowrap}
     .paste:hover{background:#373a3e}
-    .mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:27px}
+    .mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:0}
     .audio-format-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-    .audio-format-grid .mode-option small{font-size:9px}
+    .audio-format-grid .mode-option b{font-size:15px}
     .mode-option{display:block;cursor:pointer;position:relative}
     .mode-option[hidden]{display:none!important}
     .source-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px}
@@ -69,7 +69,6 @@
     .spotify-preview-header{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--yellow);font-size:11px;font-weight:800}
     .spotify-preview ul{list-style:none;margin:12px 0 0;padding:0}
     .spotify-preview li{padding:8px 0;border-top:1px solid #ffffff14;color:var(--white);font-size:12px}
-    .source-note{margin-bottom:24px}
     .mode-option input{position:absolute;opacity:0;pointer-events:none}
     .mode-option span{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;min-height:66px;border:1px solid #414348;background:#111316;color:#e6e5df;border-radius:11px;transition:border-color .18s,background .18s,color .18s}
     .mode-option b{font-size:13px;font-weight:950;letter-spacing:.06em}
@@ -78,7 +77,8 @@
     .mode-option input:checked+span small{color:#e2d894}
     .mode-option input:focus-visible+span{outline:2px solid white;outline-offset:3px}
     .mode-option input:disabled+span{opacity:.6;cursor:not-allowed}
-    .middle{margin-top:28px}
+    #mode-controls{margin-top:24px}
+    .middle{margin-top:24px}
     .quality-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
     .quality-option{position:relative;display:block;cursor:pointer}
     .quality-option input{position:absolute;opacity:0;pointer-events:none}
@@ -92,7 +92,6 @@
     .meta-option span{display:flex;flex-direction:column;gap:4px}
     .meta-option b{font-size:11px;letter-spacing:.055em;color:#efeee3}
     .meta-option small{font-size:10px;color:#b1b2a4;line-height:1.45}
-    .note{color:#91918e;font-size:11px;line-height:1.5;margin:10px 0 0}
     .submit{width:100%;display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--yellow);color:#151515;border:0;border-radius:12px;font-size:14px;font-weight:950;padding:18px 20px;margin-top:29px;transition:transform .15s,filter .15s}
     .submit:hover:not(:disabled){transform:translateY(-2px);filter:brightness(1.06)}
     .submit .arr{font-size:23px;line-height:.8}
@@ -155,12 +154,11 @@
         <div class="workspace-body">
           <form id="form">
             <div class="field-head"><label for="url"><span class="num">01 /</span> <span id="linklabel">PASTE A LINK</span></label><span class="field-help" id="url-source-help">Spotify or YouTube</span></div>
-            <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="Paste a Spotify or YouTube link" aria-describedby="modehint"><button type="button" class="paste" id="paste">PASTE</button></div>
+            <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="Paste a Spotify or YouTube link"><button type="button" class="paste" id="paste">PASTE</button></div>
             <div class="spotify-preview" id="spotify-preview" hidden aria-live="polite">
               <div class="spotify-preview-header"><span id="spotify-preview-title">SPOTIFY PREVIEW</span><span id="spotify-preview-count"></span></div>
               <ul id="spotify-preview-tracks"></ul>
             </div>
-            <p class="note" id="modehint">Download multiple videos as one MP3 ZIP archive.</p>
             <div id="source-controls" hidden>
             <div class="field-head"><span class="mode-heading"><span class="num">00 /</span> AUDIO SOURCE</span><span class="field-help">Auto-detects pasted links</span></div>
             <div class="mode-grid source-grid" role="radiogroup" aria-label="Audio source">
@@ -169,22 +167,20 @@
             </div>
                         </div>
             <div id="mode-controls">
-<div class="field-head"><span class="mode-heading"><span class="num">01 /</span> CONVERSION MODE</span><span class="field-help">Choose what to download</span></div>
+<div class="field-head"><span class="mode-heading"><span class="num">01 /</span> CONVERSION MODE</span></div>
             <div class="mode-grid" role="radiogroup" aria-label="Conversion mode">
               <label class="mode-option"><input type="radio" name="mode" value="playlist" checked><span><b>PLAYLIST</b><small id="playlist-format-hint">MP3 ZIP ARCHIVE</small></span></label>
               <label class="mode-option"><input type="radio" name="mode" value="single"><span><b id="single-mode-title">SINGLE VIDEO</b><small id="single-format-hint">ONE MP3 FILE</small></span></label>
               <label class="mode-option" id="album-option" hidden><input type="radio" name="mode" value="album"><span><b>ALBUM</b><small>ZIP ARCHIVE</small></span></label>
             </div>
             </div>
-            <p class="note source-note" id="source-note">YouTube conversion engine ready.</p>
             <div class="middle">
-              <div class="field-head"><span class="mode-heading"><span class="num">02 /</span> AUDIO FORMAT</span><span class="field-help">MP3 / FLAC / WAV</span></div>
+              <div class="field-head"><span class="mode-heading"><span class="num">02 /</span> AUDIO FORMAT</span></div>
               <div class="mode-grid audio-format-grid" role="radiogroup" aria-label="Audio output format">
-                <label class="mode-option"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b><small>SMALLER FILES</small></span></label>
-                <label class="mode-option"><input type="radio" name="format" value="flac"><span><b>FLAC</b><small>LOSSLESS FILE</small></span></label>
-                <label class="mode-option"><input type="radio" name="format" value="wav"><span><b>WAV</b><small>16-BIT PCM</small></span></label>
+                <label class="mode-option"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b></span></label>
+                <label class="mode-option"><input type="radio" name="format" value="flac"><span><b>FLAC</b></span></label>
+                <label class="mode-option"><input type="radio" name="format" value="wav"><span><b>WAV</b></span></label>
               </div>
-              <p class="note" id="formathint">MP3 is best for everyday listening and sharing.</p>
             </div>
             <div class="middle" id="quality-section">
               <div class="field-head"><label><span class="num">04 /</span> CHOOSE AUDIO QUALITY</label><span class="field-help">MP3 bitrate</span></div>
@@ -194,7 +190,6 @@
                 <label class="quality-option"><input type="radio" name="quality" value="256"><span><b>256</b><small>KBPS</small></span></label>
                 <label class="quality-option"><input type="radio" name="quality" value="320"><span><b>320</b><small>KBPS</small></span></label>
               </div>
-              <p class="note" id="urlhelp">Higher bitrates make larger files, but cannot improve the source audio.</p>
               <label class="meta-option" for="metadata"><input id="metadata" type="checkbox" checked><span><b>AUTO-TAG MUSIC + COVER ART</b><small id="metadata-help">Embed song, artist, album and original year when confidently identified. Official artwork preferred; YouTube thumbnail fallback.</small></span></label>
             </div>
             <button type="submit" class="submit" id="go"><span id="gotext">BUILD MY MP3 ZIP</span><span class="arr" aria-hidden="true">↗</span></button>
@@ -254,25 +249,10 @@
         const fmt = selectedFormat().toUpperCase();
         el("single-mode-title").textContent=spotify?"SINGLE TRACK":"SINGLE VIDEO";
         el("url-source-help").textContent="Spotify or YouTube";
-        el("source-note").textContent=spotify
-          ? spotifyAvailable
-            ? "Paste a Spotify link. YUBSUB finds a matching recording using its YouTube audio engine. No Spotify stream ripping."
-            : "Spotify matching is temporarily unavailable."
-          : "Paste a YouTube link to convert audio.";
         el("linklabel").textContent="PASTE A LINK";
         el("url").placeholder="Paste a Spotify or YouTube link";
-        el("modehint").textContent = spotify
-          ? (one
-              ? "YUBSUB matches the song and exports audio as "+fmt+". The source recording may differ from Spotify."
-              : "Match tracks from the "+(album?"album":"playlist")+" and save a "+fmt+" ZIP.")
-          : (one?"Download one video directly as a "+fmt+" file.":"Download multiple videos as "+fmt+" files inside one ZIP archive.");
         el("playlist-format-hint").textContent=fmt+" ZIP ARCHIVE";
         el("single-format-hint").textContent="ONE "+fmt+" FILE";
-        el("formathint").textContent = fmt==="WAV"
-          ? "WAV exports uncompressed 16-bit PCM, retaining source sample rate. Files are large and cannot restore quality lost by YouTube compression."
-          : fmt==="FLAC"
-          ? "FLAC files are larger. YouTube audio is compressed; converting to FLAC cannot restore lost detail."
-          : "MP3 is best for everyday listening and sharing.";
         el("quality-section").hidden = fmt!=="MP3";
         // Spotify metadata is automatic; don't show a toggle that cannot
         // disable tagging for this source.
