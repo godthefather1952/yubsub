@@ -5,7 +5,10 @@ name: Capture YUBSUB Windows startup interface
 on:
   push:
     branches: ["fix/spotify-track-artwork-windows-console-v062"]
-    paths: [".github/workflows/windows-startup-screenshot.yml"]
+    paths:
+      - ".github/workflows/windows-startup-screenshot.yml"
+      - "static/index.html"
+      - "index.html"
 
 permissions:
   contents: write
@@ -93,7 +96,31 @@ jobs:
                           ).is_checked(), fmt
                           assert page.locator("#quality-section").is_visible() == (fmt == "mp3"), fmt
                       assert page.locator('input[name="format"][value="mp3"]').is_checked()
+                      slider = page.locator("#bitrate-slider")
+                      assert slider.input_value() == "1", "Default should be 192 kbps"
+                      assert page.locator("#bitrate-value").inner_text() == "192"
+                      for bitrate, step in ((128, 0), (192, 1), (256, 2), (320, 3)):
+                          page.locator('[data-bitrate="' + str(bitrate) + '"]').click()
+                          assert slider.input_value() == str(step)
+                          assert page.locator("#bitrate-value").inner_text() == str(bitrate)
+                          assert slider.get_attribute("aria-valuetext") == str(bitrate) + " kbps"
+                          assert page.locator(
+                              'input[name="quality"][value="' + str(bitrate) + '"]'
+                          ).is_checked()
+                      slider.focus()
+                      page.keyboard.press("Home")
+                      assert page.locator("#bitrate-value").inner_text() == "128"
+                      page.keyboard.press("ArrowRight")
+                      assert page.locator("#bitrate-value").inner_text() == "192"
+                      page.keyboard.press("End")
+                      assert page.locator("#bitrate-value").inner_text() == "320"
+                      page.locator('[data-bitrate="192"]').click()
                       page.screenshot(path=str(screenshot), full_page=True, animations="disabled")
+                      page.locator('[data-bitrate="320"]').click()
+                      page.screenshot(
+                          path=str(screenshot.with_name("yubsub-windows-v062-bitrate-320.png")),
+                          full_page=True, animations="disabled")
+                      print("Slider click, keyboard and backend quality-radio checks passed")
                       print("Screenshot:", screenshot, "size:", screenshot.stat().st_size)
                       print("UI title:", page.title())
                       print("Converter:", page.locator(".workspace-title").inner_text())
@@ -112,7 +139,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: YUBSUB-Windows-Startup-Screenshot
-          path: screenshots/yubsub-windows-v062-startup.png
+          path: screenshots/yubsub-windows-v062-*.png
           retention-days: 30
           if-no-files-found: error
       - name: Commit verified screenshot to isolated branch for inspection
@@ -120,7 +147,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add screenshots/yubsub-windows-v062-startup.png
+          git add screenshots/yubsub-windows-v062-startup.png screenshots/yubsub-windows-v062-bitrate-320.png
           git commit -m "Add Windows Edge-rendered v0.6.2 startup screenshot"
           if ($LASTEXITCODE -ne 0) { throw "Screenshot commit failed" }
           git push origin HEAD:fix/spotify-track-artwork-windows-console-v062
