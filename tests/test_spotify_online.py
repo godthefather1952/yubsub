@@ -149,7 +149,7 @@ def test_automatic_online_mode_requires_no_local_music_folder(monkeypatch):
     assert other.json["spotify"] is True
 
 
-def test_oembed_fallback_requires_user_review_not_guessed_auto(monkeypatch):
+def test_oembed_fallback_auto_selects_strong_title_match_without_prompt(monkeypatch):
     def fake_metadata(url,allowed_path,limit=online._META_LIMIT):
         if "/embed/" in url:
             raise ValueError("Embed temporarily unavailable")
@@ -163,6 +163,5 @@ def test_oembed_fallback_requires_user_review_not_guessed_auto(monkeypatch):
         "id":"yt:"+VIDEO_ID,"title":"Never Gonna Give You Up",
         "artist":"Rick Astley","duration_ms":212000}]
     result=spotify_source.match_track(provider,record)
-    assert result["status"]=="review"
-    assert spotify_source.select_match(result) is None
-    assert spotify_source.select_match(result,"yt:"+VIDEO_ID)["id"]=="yt:"+VIDEO_ID
+    assert result["status"]=="auto"
+    assert spotify_source.select_match(result)["id"]=="yt:"+VIDEO_ID
