@@ -62,3 +62,31 @@ def test_releases_publish_to_distinct_signed_channels():
     assert "SPARKLE_PRIVATE_KEY" in chrome
     assert "chromeos-update.sig" in chrome
     assert "music_metadata.py" in mac
+
+
+
+def test_macos_and_chromeos_bundle_the_same_v062_interface():
+    ui = read("static/index.html")
+    assert ui == read("index.html")
+    assert "v0.6.2 BETA" in ui
+    assert 'content="v0.6.2-rc.1"' in ui
+    for marker in (
+        'id="format-pill-group"',
+        'class="format-selection-pill"',
+        'id="bitrate-slider"',
+        'data-bitrate="320"',
+    ):
+        assert marker in ui
+        assert marker in read("mac_app.py") or marker == 'data-bitrate="320"'
+        assert marker in read("chromeos_app.py") or marker == 'data-bitrate="320"'
+    assert 'id="bitrate-value"' not in ui
+
+    mac_build = read("mac-app/build_macos.sh")
+    chrome_build = read("chromeos-app/build_linux.sh")
+    assert "--add-data 'static:static'" in mac_build
+    assert "--add-data 'static:static'" in chrome_build
+    assert "dist/YUBSUB.app/Contents/MacOS/YUBSUB --smoke-test" in mac_build
+    assert "dist/yubsub/yubsub --smoke-test" in chrome_build
+    assert "build/verify-deb/opt/yubsub/yubsub --smoke-test" in chrome_build
+    assert 'page.data == bundled_ui' in read("mac_app.py")
+    assert 'page.data == bundled_ui' in read("chromeos_app.py")
