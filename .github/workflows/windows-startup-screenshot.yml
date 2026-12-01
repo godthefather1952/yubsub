@@ -87,15 +87,26 @@ jobs:
                       for removed in ("modehint", "source-note", "formathint", "urlhelp"):
                           assert page.locator("#" + removed).count() == 0, removed
                       assert "Choose what to download" not in page.locator("body").inner_text()
-                      for fmt in ("flac", "wav", "mp3"):
+                      format_pill = page.locator(".format-selection-pill")
+                      format_group = page.locator("#format-pill-group")
+                      assert format_pill.count() == 1
+                      assert format_pill.evaluate("(el) => getComputedStyle(el).backgroundColor") == "rgb(251, 224, 82)"
+                      positions = {}
+                      for fmt, expected in (("mp3", "0%"), ("flac", "100%"), ("wav", "200%"), ("mp3", "0%")):
                           page.locator(
                               'input[name="format"][value="' + fmt + '"] + span'
                           ).click()
                           assert page.locator(
                               'input[name="format"][value="' + fmt + '"]'
                           ).is_checked(), fmt
+                          assert format_group.evaluate("(el) => el.style.getPropertyValue('--format-position')") == expected, fmt
                           assert page.locator("#quality-section").is_visible() == (fmt == "mp3"), fmt
+                          page.wait_for_timeout(350)  # Allow the pill transition to settle.
+                          if fmt not in positions:
+                              positions[fmt] = format_pill.bounding_box()["x"]
+                      assert positions["mp3"] < positions["flac"] < positions["wav"], positions
                       assert page.locator('input[name="format"][value="mp3"]').is_checked()
+                      print("Animated yellow pill follows MP3, FLAC and WAV selections")
                       slider = page.locator("#bitrate-slider")
                       assert slider.input_value() == "1", "Default should be 192 kbps"
                       assert page.locator("#bitrate-value").count() == 0
