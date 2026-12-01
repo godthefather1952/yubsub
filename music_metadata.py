@@ -199,6 +199,11 @@ def _musicbrainz_match(title, artist):
         title=_text(rec.get("title")), artist=_text(found_artist),
         album=_text(chosen.get("title")), year=min(dates) if dates else None,
         release_ids=release_ids,
+        release_info=[
+            {"id": r["id"], "title": _text(r.get("title"))}
+            for r in releases
+            if re.fullmatch(r"[0-9a-fA-F-]{36}", str(r.get("id", "")))
+        ][:30],
     )
 
 
@@ -289,11 +294,34 @@ def _spotify_art(entry, detail):
     return None, None
 
 
-def _select_art(entry, detail, matched, is_spotify):
+def _select_art(entry, detail, matched, is_spotify, tags_data=None):
     if is_spotify:
         image, source = _spotify_art(entry, detail)
         if image:
             return image, source
+
+        # Missing Spotify artwork: only an independently verified release of
+        # the same recording and album qualifies. Never use playlist/YouTube art.
+        tags_data = tags_data or {}
+        if matched is None and tags_data.get("album"):
+            matched = _musicbrainz_match(tags_data.get("title"), tags_data.get("artist"))
+        if matched:
+            album = _normalized(tags_data.get("album"))
+            if album:
+                release_ids = [
+                    release["id"] for release in matched.get("release_info", [])
+                    if _normalized(release.get("title")) == album
+                ]
+                if not release_ids and _normalized(matched.get("album")) == album:
+                    release_ids = matched.get("release_ids", [])
+            else:
+                release_ids = matched.get("release_ids", [])
+            if release_ids:
+                image, source = _cover_art(release_ids[:3])
+                if image:
+                    return image, source
+        return None, None
+
     image, source = _cover_art(matched.get("release_ids", [])) if matched else (None, None)
     if image:
         return image, source
@@ -333,10 +361,12 @@ def tag_mp3(path, entry=None, detail=None):
         tags.delall("TPE2")
         tags.add(TPE2(encoding=3, text=[tags_data["artist"]]))
 
-    image, art_source = _select_art(entry, detail, matched, is_spotify)
+    image, art_source = _select_art(entry, detail, matched, is_spotify, tags_data)
+    if is_spotify or image:
+        # Remove any stale source art even when no verified cover is available.
+        tags.delall("APIC")
     if image:
         mime, data = image
-        tags.delall("APIC")
         tags.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=data))
     tags.save(path, v2_version=3)
     tags_data["art_source"] = art_source
@@ -371,7 +401,9 @@ def tag_flac(path, entry=None, detail=None):
     if tags_data["artist"] and tags_data["album"]:
         audio["albumartist"] = [tags_data["artist"]]
 
-    image, art_source = _select_art(entry, detail, matched, is_spotify)
+    image, art_source = _select_art(entry, detail, matched, is_spotify, tags_data)
+    if is_spotify or image:
+        audio.clear_pictures()
     if image:
         mime, payload = image
         picture = Picture()
@@ -379,7 +411,6 @@ def tag_flac(path, entry=None, detail=None):
         picture.mime = mime
         picture.desc = "Cover"
         picture.data = payload
-        audio.clear_pictures()
         audio.add_picture(picture)
     audio.save()
     tags_data["art_source"] = art_source
@@ -422,7 +453,7 @@ def tag_wav(path, entry=None, detail=None):
     if tags_data["artist"] and tags_data["album"]:
         tags.add(TPE2(encoding=3, text=[tags_data["artist"]]))
 
-    image, art_source = _select_art(entry, detail, matched, is_spotify)
+    image, art_source = _select_art(entry, detail, matched, is_spotify, tags_data)
     tags.delall("APIC")
     if image:
         mime, content = image
