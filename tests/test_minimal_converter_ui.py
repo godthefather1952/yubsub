@@ -59,7 +59,8 @@ def test_controls_and_download_behavior_are_preserved():
 def test_bitrate_slider_has_four_snap_stops_and_retains_quality_contract():
     ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
     assert 'id="bitrate-slider" min="0" max="3" step="1" value="1"' in ui
-    assert 'id="bitrate-value" for="bitrate-slider">192</output>' in ui
+    assert 'id="bitrate-value"' not in ui
+    assert 'class="bitrate-readout"' not in ui
     assert 'const BITRATE_VALUES = [128,192,256,320]' in ui
     assert 'bitrateSlider.addEventListener("input"' in ui
     assert 'button.addEventListener("click",()=>setBitrateIndex(index))' in ui
