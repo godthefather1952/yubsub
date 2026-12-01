@@ -165,3 +165,64 @@ def test_oembed_fallback_auto_selects_strong_title_match_without_prompt(monkeypa
     result=spotify_source.match_track(provider,record)
     assert result["status"]=="auto"
     assert spotify_source.select_match(result)["id"]=="yt:"+VIDEO_ID
+
+
+def test_playlist_tracks_get_distinct_real_album_art_not_playlist_picture(monkeypatch):
+    """Playlist art cannot masquerade as the art of two different albums."""
+    first_id = SONG_ID
+    second_id = "0VjIjW4GlUZAMYd2vXMi3b"
+    playlist_art = "https://i.scdn.co/image/playlistart"
+    a_art = "https://i.scdn.co/image/album-rick"
+    b_art = "https://i.scdn.co/image/album-weeknd"
+    playlist_data = {
+        "name": "My Mix",
+        "coverArt": {"sources": [{"url": playlist_art}]},
+        "trackList": [
+            {"uri": "spotify:track:" + first_id,
+             "title": "Never Gonna Give You Up", "subtitle": "Rick Astley",
+             "duration": 212000},
+            {"uri": "spotify:track:" + second_id,
+             "title": "Blinding Lights", "subtitle": "The Weeknd",
+             "duration": 200000},
+        ]
+    }
+    individual = {
+        first_id: {"name": "Never Gonna Give You Up", "artists": [{"name": "Rick Astley"}],
+                   "album": {"name": "Whenever You Need Somebody",
+                             "coverArt": {"sources": [{"url": a_art}]}}},
+        second_id: {"name": "Blinding Lights", "artists": [{"name": "The Weeknd"}],
+                    "album": {"name": "After Hours",
+                              "coverArt": {"sources": [{"url": b_art}]}}},
+    }
+    hits = []
+    def fetch(url, *args, **kwargs):
+        hits.append(url)
+        if "/embed/playlist/" in url:
+            return embed(playlist_data)
+        if "/embed/track/" in url:
+            return embed(individual[url.rsplit("/", 1)[-1]])
+        raise AssertionError("Unexpected Spotify request: " + url)
+    monkeypatch.setattr(online, "_read_https", fetch)
+    result = online.YoutubeMatchProvider().metadata(PLAYLIST, 10)
+    assert len(result["tracks"]) == 2
+    assert [t["album"] for t in result["tracks"]] == [
+        "Whenever You Need Somebody", "After Hours"]
+    assert [t["thumbnail"] for t in result["tracks"]] == [a_art, b_art]
+    assert all(t["thumbnail"] != playlist_art for t in result["tracks"])
+    assert sum("/embed/track/" in hit for hit in hits) == 2
+
+
+def test_playlist_art_is_never_fallback_when_individual_track_unavailable(monkeypatch):
+    art = "https://i.scdn.co/image/playlist-cover"
+    entry = {"name": "Mix", "coverArt": {"sources": [{"url": art}]},
+             "trackList": [{"uri": "spotify:track:" + SONG_ID,
+                             "title": "Never Gonna Give You Up",
+                             "subtitle": "Rick Astley"}]}
+    def fetch(url, *args, **kwargs):
+        if "/embed/playlist/" in url:
+            return embed(entry)
+        raise ValueError("Track info unavailable")
+    monkeypatch.setattr(online, "_read_https", fetch)
+    output = online.YoutubeMatchProvider().metadata(PLAYLIST, 10)
+    assert output["tracks"][0]["thumbnail"] == ""
+    assert output["tracks"][0]["album"] == ""
