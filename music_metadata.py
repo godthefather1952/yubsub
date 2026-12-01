@@ -99,7 +99,7 @@ def _permitted(url, purpose):
         if purpose == "youtube":
             return host == "img.youtube.com" or host == "ytimg.com" or host.endswith(".ytimg.com")
         if purpose == "spotify":
-            return host in ("i.scdn.co", "image-cdn.spotifycdn.com")
+            return host == "i.scdn.co" or (host.startswith("image-cdn-") and host.endswith(".spotifycdn.com")) or host == "image-cdn.spotifycdn.com"
     except (ValueError, AttributeError):
         pass
     return False
