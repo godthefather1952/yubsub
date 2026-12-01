@@ -9,7 +9,7 @@ with YouTube single/playlist conversion and MP3, FLAC, and WAV export.
 - [Download v0.5.1 for Windows](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.5.1)
 - [Download v0.5.1 for ChromeOS](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.5.1)
 
-**Testing — v0.6.0 release candidate:** Adds Spotify song-link identification,
+**Testing — v0.6.1 release candidate:** Adds Spotify song-link identification,
 recording matching against YouTube, and experimental desktop audio retrieval.
 Spotify is **metadata only**; audio comes from separately available YouTube
 recordings and is subject to source restrictions and applicable permissions.
@@ -17,7 +17,7 @@ recordings and is subject to source restrictions and applicable permissions.
 Live metadata and candidate search tests passed on Linux and macOS, but
 YouTube blocked the GitHub-hosted audio downloads with a sign-in/bot challenge.
 The complete Spotify-link download still requires verification on a user's
-desktop network. Therefore v0.6.0 is a **beta/prerelease, not the stable
+desktop network. Therefore v0.6.1 is a **beta/prerelease, not the stable
 automatic update**. The hosted Render conversion backend keeps Spotify
 disabled by default until live source retrieval is verified.
 
