@@ -1,6 +1,10 @@
-# YUBSUB Desktop v0.6.0 — Spotify Link Matching (Release Candidate)
+# YUBSUB Desktop v0.6.1 — Spotify Link Matching (Release Candidate)
 
 **Pre-release for manual desktop testing; not the latest stable release.**
+
+## New in 0.6.1
+- Spotify links now automatically choose the strongest compatible recording, with no confirmation or candidate-selection prompts.
+- Spotify album and cover metadata are embedded in MP3/FLAC/WAV where metadata is available. WAV artwork visibility may vary by player.
 
 ## New
 - Paste a Spotify track link; YUBSUB identifies the song and searches for a matching YouTube recording with the existing yt-dlp download engine.
