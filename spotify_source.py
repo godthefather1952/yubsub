@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from music_matcher import MAX_CANDIDATES, rank_matches, select_match, similar, base_title, version_tags, REVIEW
+from windowless_subprocess import background_audio_process_options
 
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}")
 _SUPPORTED = {"track": "single", "playlist": "playlist", "album": "album"}
@@ -222,7 +223,8 @@ def transcode(source, target, fmt, bitrate):
                "-y", "-i", str(source), "-map", "0:a:0", "-vn",
                *codec, str(target)]
     try:
-        subprocess.run(command, check=True, timeout=180, capture_output=True)
+        subprocess.run(command, check=True, timeout=180, capture_output=True,
+                       **background_audio_process_options())
     except subprocess.CalledProcessError as exc:
         raise RuntimeError("The supplied source audio could not be converted.") from exc
     except subprocess.TimeoutExpired as exc:
