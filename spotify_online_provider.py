@@ -8,6 +8,7 @@ Downloading is permitted only for audio the user is authorized to save.
 import json
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlencode
@@ -172,7 +173,10 @@ def parse_entity(entity, link, mode, maximum):
             song_url = parsed[0]
         else:
             continue
-        song = _song(row, song_url, album=album, cover=cover)
+        # A playlist's cover represents the *collection*, never the release
+        # containing this song. Look up each song's own Spotify track art.
+        song = _song(row, song_url, album=album,
+                     cover=cover if mode == "album" else "")
         if song["title"] and song["artist"]:
             result.append(song)
     if not result:
@@ -252,6 +256,39 @@ def _youtube_candidate(raw, artist):
     }
 
 
+def _enrich_playlist_track(track):
+    """Resolve each song's own release metadata; never use playlist cover art.
+
+    On failed Spotify metadata fetch, leave the existing per-song fields.
+    The tagger can use a separately verified release-art fallback.
+    """
+    url = track["url"]
+    ident = url.rsplit("/", 1)[-1]
+    if not _SPOTIFY_ID.fullmatch(ident):
+        return track
+    embed_url = "https://open.spotify.com/embed/track/" + ident
+    try:
+        entity = parse_embed(
+            _read_https(embed_url, "/embed/").decode("utf-8", "replace"))
+        details = parse_entity(entity, url, "single", 1)["tracks"][0]
+    except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError):
+        # Public Spotify embed HTML may change. Official public oEmbed still
+        # supplies a per-track thumbnail even if album fields are unavailable.
+        try:
+            details = _oembed(url)["tracks"][0]
+        except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError):
+            return track
+    result = dict(track)
+    for key in ("album", "thumbnail", "release_date", "track_number", "isrc"):
+        if details.get(key):
+            result[key] = details[key]
+    if details.get("artist"):
+        result["artist"] = details["artist"]
+    if details.get("title"):
+        result["title"] = details["title"]
+    return result
+
+
 class YoutubeMatchProvider:
     """First-party metadata + yt-dlp matching; no proprietary downloader API."""
     def __init__(self):
@@ -270,7 +307,14 @@ class YoutubeMatchProvider:
             "track" if mode == "single" else mode) + "/" + ident
         try:
             entity = parse_embed(_read_https(embed, "/embed/").decode("utf-8", "replace"))
-            return parse_entity(entity, canonical, mode, max_tracks)
+            result = parse_entity(entity, canonical, mode, max_tracks)
+            if mode == "playlist":
+                # A playlist can contain songs from completely different
+                # releases. Bound concurrency to four Spotify metadata reads.
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    result["tracks"] = list(pool.map(
+                        _enrich_playlist_track, result["tracks"]))
+            return result
         except (ValueError, OSError, json.JSONDecodeError):
             # Public oEmbed is an official fallback for individual tracks.
             if mode == "single":
