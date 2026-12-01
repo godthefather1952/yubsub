@@ -139,8 +139,16 @@ def smoke_test():
         tools[program] = (output.stdout or output.stderr).splitlines()[0]
     assert str((resources_dir() / "bin").resolve()) in str(Path(tools_dir("deno")).resolve())
     client = backend.app.test_client()
-    assert client.get("/").status_code == 200
-    assert b"YUBSUB" in client.get("/").data
+    page = client.get("/")
+    assert page.status_code == 200 and b"YUBSUB" in page.data
+    # Check inside the frozen .deb payload, not just the source checkout.
+    bundled_ui = (resources_dir() / "static" / "index.html").read_bytes()
+    assert page.data == bundled_ui, "ChromeOS Flask page differs from bundled UI"
+    for marker in (b'id="format-pill-group"', b'class="format-selection-pill"',
+                   b'id="bitrate-slider"', b'data-bitrate="320"',
+                   b'v0.6.2 BETA'):
+        assert marker in bundled_ui, f"ChromeOS UI missing {marker!r}"
+    assert b'id="bitrate-value"' not in bundled_ui
     assert client.get("/static/config.js").status_code == 200
     assert client.get("/api/health").json["ok"] is True
     info = client.get("/api/chromeos/version")
