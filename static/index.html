@@ -79,11 +79,8 @@
     .mode-option input:disabled+span{opacity:.6;cursor:not-allowed}
     #mode-controls{margin-top:24px}
     .middle{margin-top:24px}
-    .bitrate-control{padding:16px 16px 20px;border:1px solid #4b452c;border-radius:15px;background:linear-gradient(#fbe05209 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,#fbe05209 1px,transparent 1px) 0 0/44px 44px,linear-gradient(145deg,#1e1b14,#121314)}
-    .bitrate-readout{display:flex;justify-content:center;align-items:baseline;gap:11px;margin:0 0 11px;line-height:1}
-    #bitrate-value{font-family:Impact,"Arial Narrow",system-ui,sans-serif;font-size:clamp(62px,8vw,94px);font-weight:900;letter-spacing:-.045em;color:var(--yellow);font-variant-numeric:tabular-nums}
-    .bitrate-unit{font-size:clamp(23px,3vw,32px);font-weight:850;letter-spacing:-.04em}
-    .bitrate-slider-shell{height:72px;padding:0 25px;display:flex;align-items:center}
+    .bitrate-control{padding:13px 16px 16px;border:1px solid #4b452c;border-radius:15px;background:linear-gradient(#fbe05209 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,#fbe05209 1px,transparent 1px) 0 0/44px 44px,linear-gradient(145deg,#1e1b14,#121314)}
+    .bitrate-slider-shell{height:65px;padding:0 25px;display:flex;align-items:center}
     #bitrate-slider{width:100%;height:14px;margin:0;border:0;border-radius:50px;appearance:none;-webkit-appearance:none;background:linear-gradient(90deg,var(--yellow) 0%,var(--yellow) var(--bitrate-progress,33.333%),#514924 var(--bitrate-progress,33.333%),#514924 100%);box-shadow:0 0 15px #fbe05224,0 0 0 1px #fbe05230;cursor:pointer;touch-action:pan-y}
     #bitrate-slider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:58px;height:58px;border:2px solid #ffe77d;border-radius:16px;background-color:var(--yellow);background-image:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2048%2048'%3E%3Cpath%20d='M8%2020v8%20M16%2011v26%20M24%206v36%20M32%2012v24%20M40%2020v8'%20fill='none'%20stroke='%23151515'%20stroke-width='5'%20stroke-linecap='round'/%3E%3C/svg%3E");background-size:34px 34px;background-repeat:no-repeat;background-position:center;box-shadow:0 0 22px #fbe05280;cursor:grab}
     #bitrate-slider::-moz-range-thumb{width:54px;height:54px;border:2px solid #ffe77d;border-radius:16px;background-color:var(--yellow);background-image:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2048%2048'%3E%3Cpath%20d='M8%2020v8%20M16%2011v26%20M24%206v36%20M32%2012v24%20M40%2020v8'%20fill='none'%20stroke='%23151515'%20stroke-width='5'%20stroke-linecap='round'/%3E%3C/svg%3E");background-size:34px 34px;background-repeat:no-repeat;background-position:center;box-shadow:0 0 22px #fbe05280;cursor:grab}
@@ -193,7 +190,6 @@
             <div class="middle" id="quality-section">
               <div class="field-head"><label><span class="num">04 /</span> CHOOSE AUDIO QUALITY</label><span class="field-help">MP3 bitrate</span></div>
               <div class="bitrate-control">
-                <div class="bitrate-readout"><output id="bitrate-value" for="bitrate-slider">192</output><span class="bitrate-unit">kbps</span></div>
                 <div class="bitrate-slider-shell">
                   <input type="range" id="bitrate-slider" min="0" max="3" step="1" value="1" aria-label="MP3 bitrate" aria-valuetext="192 kbps">
                 </div>
@@ -268,7 +264,6 @@
         bitrateSlider.value = String(i);
         bitrateSlider.style.setProperty("--bitrate-progress",(i/(BITRATE_VALUES.length-1)*100)+"%");
         bitrateSlider.setAttribute("aria-valuetext",quality+" kbps");
-        el("bitrate-value").textContent = quality;
         const radio = qualityRadios.find(r => r.value===quality);
         if(radio)radio.checked=true;
         bitrateStops.forEach(button => button.setAttribute("aria-pressed",String(button.dataset.bitrate===quality)));
