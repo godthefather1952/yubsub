@@ -60,8 +60,14 @@
     .paste{border:1px solid #545453;background:#26282b;color:#f3f1e6;border-radius:9px;font-size:11px;font-weight:850;padding:12px 15px;white-space:nowrap}
     .paste:hover{background:#373a3e}
     .mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:0}
-    .audio-format-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .audio-format-grid{--format-index:0;position:relative;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:5px;border:1px solid #4e4c3c;border-radius:999px;background:#101113;isolation:isolate}
+    .format-selection-pill{position:absolute;z-index:-1;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/3);border-radius:999px;background:var(--yellow);box-shadow:0 0 16px #fbe05248,inset 0 1px 0 #fff6c2;pointer-events:none;transform:translateX(calc(var(--format-index) * 100%));transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+    .audio-format-grid .mode-option{position:relative;z-index:1}
+    .audio-format-grid .mode-option span{min-height:53px;border:0;border-radius:999px;background:transparent;color:#c4c3bb;transition:color .18s ease}
     .audio-format-grid .mode-option b{font-size:15px}
+    .audio-format-grid .mode-option input:checked+span{border:0;background:transparent;color:#161616}
+    .audio-format-grid .mode-option input:focus-visible+span{outline:2px solid var(--white);outline-offset:-2px}
+    .audio-format-grid .mode-option:hover input:not(:checked)+span{color:#fff2ae}
     .mode-option{display:block;cursor:pointer;position:relative}
     .mode-option[hidden]{display:none!important}
     .source-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px}
@@ -181,7 +187,8 @@
             </div>
             <div class="middle">
               <div class="field-head"><span class="mode-heading"><span class="num">02 /</span> AUDIO FORMAT</span></div>
-              <div class="mode-grid audio-format-grid" role="radiogroup" aria-label="Audio output format">
+              <div class="mode-grid audio-format-grid" id="format-pill-group" role="radiogroup" aria-label="Audio output format">
+                <span class="format-selection-pill" aria-hidden="true"></span>
                 <label class="mode-option"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b></span></label>
                 <label class="mode-option"><input type="radio" name="format" value="flac"><span><b>FLAC</b></span></label>
                 <label class="mode-option"><input type="radio" name="format" value="wav"><span><b>WAV</b></span></label>
@@ -252,6 +259,11 @@
       const selectedSource = () => document.querySelector('input[name="source"]:checked')?.value || "youtube";
       const modeRadios = Array.from(document.querySelectorAll('input[name="mode"]'));
       const formatRadios = Array.from(document.querySelectorAll('input[name="format"]'));
+      const formatPill = el("format-pill-group");
+      const syncFormatPill = () => {
+        const active = formatRadios.findIndex(input => input.checked);
+        formatPill.style.setProperty("--format-index", String(Math.max(0,active)));
+      };
       const selectedMode = () => document.querySelector('input[name="mode"]:checked')?.value || "playlist";
       const selectedFormat = () => document.querySelector('input[name="format"]:checked')?.value || "mp3";
       const BITRATE_VALUES = [128,192,256,320];
@@ -279,6 +291,7 @@
         if(!spotify && selectedMode()==="album") modeRadios[0].checked=true;
         const one = selectedMode() === "single";
         const fmt = selectedFormat().toUpperCase();
+        syncFormatPill();
         el("single-mode-title").textContent=spotify?"SINGLE TRACK":"SINGLE VIDEO";
         el("url-source-help").textContent="Spotify or YouTube";
         el("linklabel").textContent="PASTE A LINK";
