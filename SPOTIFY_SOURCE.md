@@ -9,10 +9,9 @@
 3. Pick MP3 (default), FLAC, or WAV, and click **DOWNLOAD SONG**.
 4. YUBSUB identifies the song, searches independently available YouTube audio,
    scores the candidates by title, artist, duration and recording version,
-   and automatically retrieves the best *unambiguous* recording.
-5. The current converter tags and exports a single audio file. For ambiguous
-   titles, users see compatible candidates to review instead of silently
-   getting the wrong song.
+   and automatically retrieves the highest-ranked compatible recording.
+5. YUBSUB tags and exports the song, including Spotify album and cover art
+   when available. It does not show a match-confirmation dialog.
 
 No Spotify developer account, SpotMate, music folders, manifest JSON,
 playlist export or external conversion websites are required.
@@ -22,8 +21,8 @@ playlist export or external conversion websites are required.
 - Spotify metadata: read the public Spotify embed (server-rendered
   __NEXT_DATA__) for title, artist and duration, without using a developer
   access token. Fall back to Spotify's public oEmbed for single-track titles.
-  Because title-only metadata cannot independently prove the artist or
-  recording identity, the fallback requires a manual confirmation.
+  Where Spotify only supplies a title, YUBSUB uses the strongest compatible
+  title/artist-tagged audio candidate automatically; accuracy may be lower.
 - Catalog search: YUBSUB's own yt-dlp extracts YouTube search results.
   Prefers a verified title/artist pair and matching duration; filters live,
   remixes, instrumentals, karaoke, covers and other mismatched versions.
@@ -65,3 +64,11 @@ jobs must pass. Public Spotify embed shapes and YouTube search/download
 availability are external dependencies and can change, so live device
 testing with authorized source material is required. Keep production v0.5.1
 unchanged until the v0.6 feature has actually been tested.
+
+## v0.6.1 Spotify metadata improvements
+
+- Spotify song matching is completely automatic: no confirmation dialogs or manual candidate-selection controls.
+- Spotify public embed metadata is used for track, artist, album, artwork, release date and track number where supplied. Missing album names can be enriched from a confidently matched MusicBrainz recording.
+- Spotify artwork is prioritized over YouTube thumbnails and embedded as ID3 APIC (MP3 and WAV) or native FLAC Picture. The allowlist includes Spotify's i.scdn.co and image-cdn-*.spotifycdn.com artwork hosts.
+- For Spotify jobs, metadata tagging is enabled automatically. The selected audio recording still comes from YouTube, not Spotify's protected stream.
+- WAV players differ in whether they display ID3 artwork; MP3 and FLAC provide the most consistent album-art display.
