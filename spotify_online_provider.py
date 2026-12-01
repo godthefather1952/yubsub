@@ -178,6 +178,10 @@ def parse_entity(entity, link, mode, maximum):
         # containing this song. Look up each song's own Spotify track art.
         song = _song(row, song_url, album=album,
                      cover=cover if mode == "album" else "")
+        if mode == "playlist" and song["thumbnail"] == cover:
+            # A playlist row can repeat the collection image as if it were
+            # per-track art. Only the resolved track/album cover may survive.
+            song["thumbnail"] = ""
         if song["title"] and song["artist"]:
             result.append(song)
     if not result:
