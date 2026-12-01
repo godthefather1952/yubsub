@@ -17,6 +17,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TRCK
+from windowless_subprocess import background_audio_process_options
 
 USER_AGENT = "YUBSUB/1.1 (+https://github.com/godthefather1952/yubsub)"
 MUSICBRAINZ = "https://musicbrainz.org/ws/2/recording/"
@@ -212,6 +213,7 @@ def _image_type(data):
                 ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
                  "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"],
                 input=data, capture_output=True, timeout=8, check=True,
+                **background_audio_process_options(),
             ).stdout
             if out.startswith(b"\xff\xd8\xff") and len(out) <= MAX_IMAGE_BYTES:
                 return "image/jpeg", out
