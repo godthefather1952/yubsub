@@ -38,6 +38,7 @@ def spotify_image(monkeypatch):
 def test_spotify_cover_host_is_explicitly_allowlisted():
     assert mm._permitted("https://i.scdn.co/image/cover123", "spotify")
     assert mm._permitted("https://image-cdn.spotifycdn.com/cover.jpg", "spotify")
+    assert mm._permitted("https://image-cdn-fa.spotifycdn.com/image/cover.jpg", "spotify")
     for url in ("http://i.scdn.co/image/cover",
                 "https://i.scdn.co.evil.example/private",
                 "https://127.0.0.1/private",
