@@ -108,8 +108,11 @@ jobs:
                           ).is_checked()
                       slider.focus()
                       page.keyboard.press("Home")
+                      assert slider.input_value() == "0"
                       page.keyboard.press("ArrowRight")
+                      assert slider.input_value() == "1"
                       page.keyboard.press("End")
+                      assert slider.input_value() == "3"
                       page.locator('[data-bitrate="192"]').click()
                       page.screenshot(path=str(screenshot), full_page=True, animations="disabled")
                       page.locator('[data-bitrate="320"]').click()
