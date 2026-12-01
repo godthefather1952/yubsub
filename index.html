@@ -245,7 +245,6 @@
         el("album-option").hidden = !spotify;
         if(!spotify && selectedMode()==="album") modeRadios[0].checked=true;
         const one = selectedMode() === "single";
-        const album = selectedMode() === "album";
         const fmt = selectedFormat().toUpperCase();
         el("single-mode-title").textContent=spotify?"SINGLE TRACK":"SINGLE VIDEO";
         el("url-source-help").textContent="Spotify or YouTube";
