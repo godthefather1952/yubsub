@@ -133,7 +133,7 @@ def test_worker_fetches_real_owned_source_and_packages_zip(music_folder, tmp_pat
         assert all(z.read(n) == b"ENCODED_TEST_ONLY" for n in z.namelist())
 
 
-def test_unverified_oembed_requires_an_explicit_audio_choice(music_folder, monkeypatch):
+def test_oembed_auto_selects_exact_title_from_local_library(music_folder, monkeypatch):
     monkeypatch.setattr(local, "_oembed_track", lambda canonical: {
         "url":canonical, "title":"Original Recording", "artist":"",
         "album":"", "metadata_source":"spotify-oembed"})
@@ -143,11 +143,10 @@ def test_unverified_oembed_requires_an_explicit_audio_choice(music_folder, monke
     manifest.write_text(json.dumps(info))
     local.reset_cache()
     result = spotify.preview(TRACK, 10, include_matches=True)
-    assert result["tracks"][0]["match"]["status"] == "review"
-    assert result["tracks"][0]["match"]["best"]["id"].startswith("local:")
-    assert spotify.select_match(result["tracks"][0]["match"]) is None
+    assert result["tracks"][0]["match"]["status"] == "auto"
     selected_id = result["tracks"][0]["match"]["best"]["id"]
-    assert spotify.select_match(result["tracks"][0]["match"], selected_id)["id"] == selected_id
+    assert selected_id.startswith("local:")
+    assert spotify.select_match(result["tracks"][0]["match"])["id"] == selected_id
 
 
 def test_remote_web_requests_cannot_access_local_files(music_folder):
