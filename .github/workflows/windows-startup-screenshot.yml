@@ -81,6 +81,18 @@ jobs:
                           device_scale_factor=1, color_scheme="dark")
                       page.goto("http://127.0.0.1:57691/", wait_until="networkidle", timeout=30000)
                       page.locator("#system").wait_for(state="visible", timeout=10000)
+                      for removed in ("modehint", "source-note", "formathint", "urlhelp"):
+                          assert page.locator("#" + removed).count() == 0, removed
+                      assert "Choose what to download" not in page.locator("body").inner_text()
+                      for fmt in ("flac", "wav", "mp3"):
+                          page.locator(
+                              'input[name="format"][value="' + fmt + '"] + span'
+                          ).click()
+                          assert page.locator(
+                              'input[name="format"][value="' + fmt + '"]'
+                          ).is_checked(), fmt
+                          assert page.locator("#quality-section").is_visible() == (fmt == "mp3"), fmt
+                      assert page.locator('input[name="format"][value="mp3"]').is_checked()
                       page.screenshot(path=str(screenshot), full_page=True, animations="disabled")
                       print("Screenshot:", screenshot, "size:", screenshot.stat().st_size)
                       print("UI title:", page.title())
