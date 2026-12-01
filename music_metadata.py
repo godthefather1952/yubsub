@@ -17,6 +17,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TALB, TCON, TDRC, TIT2, TPE1, TPE2, TRCK
+from windowless_subprocess import background_audio_process_options
 
 USER_AGENT = "YUBSUB/1.1 (+https://github.com/godthefather1952/yubsub)"
 MUSICBRAINZ = "https://musicbrainz.org/ws/2/recording/"
@@ -98,6 +99,8 @@ def _permitted(url, purpose):
                     or host.endswith(".archive.org"))
         if purpose == "youtube":
             return host == "img.youtube.com" or host == "ytimg.com" or host.endswith(".ytimg.com")
+        if purpose == "spotify":
+            return host == "i.scdn.co" or (host.startswith("image-cdn-") and host.endswith(".spotifycdn.com")) or host == "image-cdn.spotifycdn.com"
     except (ValueError, AttributeError):
         pass
     return False
@@ -210,6 +213,7 @@ def _image_type(data):
                 ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
                  "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"],
                 input=data, capture_output=True, timeout=8, check=True,
+                **background_audio_process_options(),
             ).stdout
             if out.startswith(b"\xff\xd8\xff") and len(out) <= MAX_IMAGE_BYTES:
                 return "image/jpeg", out
@@ -249,14 +253,60 @@ def _youtube_art(detail):
     return None, None
 
 
+def _spotify_metadata(tags_data, entry, detail):
+    """Preserve Spotify's own album, title and artist above other catalogs."""
+    spotify = any(str(x.get("metadata_source") or "").startswith("spotify-")
+                  for x in (entry or {}, detail or {}))
+    if not spotify:
+        return False, _musicbrainz_match(tags_data["title"], tags_data["artist"])
+    matched = None
+    if not tags_data["album"] and tags_data["artist"]:
+        matched = _musicbrainz_match(tags_data["title"], tags_data["artist"])
+        if matched:
+            tags_data["album"] = matched.get("album") or tags_data["album"]
+            if not tags_data["year"]:
+                tags_data["year"] = matched.get("year")
+            tags_data["match"] = "spotify+musicbrainz"
+    else:
+        tags_data["match"] = "spotify"
+    return True, matched
+
+
+def _spotify_art(entry, detail):
+    """Prefer the Spotify track/album cover over a YouTube thumbnail."""
+    for source in (entry or {}, detail or {}):
+        for field in ("thumbnail", "album_art", "cover_url"):
+            url = source.get(field)
+            if not isinstance(url, str) or not _permitted(url, "spotify"):
+                continue
+            try:
+                payload = _fetch(url, "spotify", MAX_IMAGE_BYTES)
+                result = _image_type(payload) if payload else None
+                if result:
+                    return result, "spotify"
+            except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+                continue
+    return None, None
+
+
+def _select_art(entry, detail, matched, is_spotify):
+    if is_spotify:
+        image, source = _spotify_art(entry, detail)
+        if image:
+            return image, source
+    image, source = _cover_art(matched.get("release_ids", [])) if matched else (None, None)
+    if image:
+        return image, source
+    return _youtube_art(detail)
+
+
 def tag_mp3(path, entry=None, detail=None):
     """Tag one completed MP3; callers should catch errors and retain original audio."""
     path = Path(path)
     detail = detail or {}
     tags_data = identify_source(entry, detail)
-    matched = _musicbrainz_match(tags_data["title"], tags_data["artist"])
-    if matched:
-        # Only a confidently matched recording may supply album/year.
+    is_spotify, matched = _spotify_metadata(tags_data, entry, detail)
+    if matched and not is_spotify:
         tags_data.update({key: matched[key] for key in ("title", "artist", "album", "year")
                           if matched.get(key)})
         tags_data["match"] = "musicbrainz"
@@ -283,9 +333,7 @@ def tag_mp3(path, entry=None, detail=None):
         tags.delall("TPE2")
         tags.add(TPE2(encoding=3, text=[tags_data["artist"]]))
 
-    image, art_source = _cover_art(matched.get("release_ids", [])) if matched else (None, None)
-    if not image:
-        image, art_source = _youtube_art(detail)
+    image, art_source = _select_art(entry, detail, matched, is_spotify)
     if image:
         mime, data = image
         tags.delall("APIC")
@@ -302,8 +350,8 @@ def tag_flac(path, entry=None, detail=None):
     path = Path(path)
     detail = detail or {}
     tags_data = identify_source(entry, detail)
-    matched = _musicbrainz_match(tags_data["title"], tags_data["artist"])
-    if matched:
+    is_spotify, matched = _spotify_metadata(tags_data, entry, detail)
+    if matched and not is_spotify:
         tags_data.update({key: matched[key] for key in ("title", "artist", "album", "year")
                           if matched.get(key)})
         tags_data["match"] = "musicbrainz"
@@ -323,9 +371,7 @@ def tag_flac(path, entry=None, detail=None):
     if tags_data["artist"] and tags_data["album"]:
         audio["albumartist"] = [tags_data["artist"]]
 
-    image, art_source = _cover_art(matched.get("release_ids", [])) if matched else (None, None)
-    if not image:
-        image, art_source = _youtube_art(detail)
+    image, art_source = _select_art(entry, detail, matched, is_spotify)
     if image:
         mime, payload = image
         picture = Picture()
@@ -351,8 +397,8 @@ def tag_wav(path, entry=None, detail=None):
     path = Path(path)
     detail = detail or {}
     tags_data = identify_source(entry, detail)
-    matched = _musicbrainz_match(tags_data["title"], tags_data["artist"])
-    if matched:
+    is_spotify, matched = _spotify_metadata(tags_data, entry, detail)
+    if matched and not is_spotify:
         tags_data.update({key: matched[key] for key in ("title", "artist", "album", "year")
                           if matched.get(key)})
         tags_data["match"] = "musicbrainz"
@@ -376,9 +422,7 @@ def tag_wav(path, entry=None, detail=None):
     if tags_data["artist"] and tags_data["album"]:
         tags.add(TPE2(encoding=3, text=[tags_data["artist"]]))
 
-    image, art_source = _cover_art(matched.get("release_ids", [])) if matched else (None, None)
-    if not image:
-        image, art_source = _youtube_art(detail)
+    image, art_source = _select_art(entry, detail, matched, is_spotify)
     tags.delall("APIC")
     if image:
         mime, content = image

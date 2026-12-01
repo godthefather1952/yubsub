@@ -1,0 +1,35 @@
+name: YUBSUB live Spotify audio smoke
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-spotify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install actual downloader + audio tools
+        run: |
+          python -m pip install -r requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          python -c "import yt_dlp; print('yt-dlp',yt_dlp.version.__version__)"
+          ffmpeg -version | head -1
+      - name: Probe live Spotify metadata, search and retrieve real CC-licensed audio
+        run: python scripts/live_spotify_smoke.py
+      - name: Upload diagnostic report (no audio files)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-spotify-smoke-report
+          path: live-smoke-result.json
+          if-no-files-found: warn

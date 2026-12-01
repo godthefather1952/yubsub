@@ -1,0 +1,35 @@
+name: YUBSUB live Spotify smoke on macOS
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-mac:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install yt-dlp and validate FFmpeg
+        run: |
+          python -m pip install -r requirements.txt
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          ffmpeg -version | head -1
+      - name: Live Spotify link -> YouTube match -> audio test from macOS runner
+        run: python scripts/live_spotify_smoke.py
+      - name: Upload diagnostic report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-spotify-macos-report
+          path: live-smoke-result.json
+          if-no-files-found: warn

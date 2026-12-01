@@ -18,7 +18,7 @@ def test_wav_api_is_enabled_for_every_desktop():
     assert 'name="format" value="wav"' in ui
     assert '"wav"].includes(s.format)' in ui
     assert 'el("quality-section").hidden = fmt!=="MP3"' in ui
-    assert "metadata:el(\"metadata\").checked" in ui
+    assert 'metadata:jobSource==="spotify"||el("metadata").checked' in ui
 
 
 def test_macos_and_windows_save_as_reuse_all_audio_formats():
@@ -48,7 +48,7 @@ def test_desktop_release_versions_are_synced_for_wav():
         read("windows-app/VERSION").strip(),
         read("chromeos-app/VERSION").strip(),
     ]
-    assert versions == ["0.5.1", "0.5.1", "0.5.1"]
+    assert versions == ["0.6.1", "0.6.1", "0.6.1"]  # Spotify desktop RC
 
 
 def test_releases_publish_to_distinct_signed_channels():

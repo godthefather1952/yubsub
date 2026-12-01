@@ -27,6 +27,7 @@ def configure_runtime():
     os.environ.setdefault("MAX_ACTIVE_JOBS", "1")
 
 
+
 def smoke_test():
     """Works on Windows CI without opening a graphical window."""
     import json
