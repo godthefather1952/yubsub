@@ -147,7 +147,9 @@ def normalize_preview(data, link, mode, maximum):
                        "isrc": _clean(item.get("isrc")),
                        "version": _clean(item.get("version")),
                        "explicit": explicit if isinstance(explicit, bool) else None,
-                       "metadata_source": _clean(item.get("metadata_source"))})
+                       "metadata_source": _clean(item.get("metadata_source")),
+                       "release_date": _clean(item.get("release_date")),
+                       "track_number": item.get("track_number")})
     if not tracks:
         raise ValueError("Source returned no valid tracks.")
     if mode == "single" and len(tracks) != 1:
@@ -177,13 +179,19 @@ def match_track(provider, track):
                    "source": candidate.get("source") or "local-library"}
             if isinstance(row["id"], str) and row["id"].startswith(("local:", "yt:")):
                 acceptable.append(row)
-        return {"status": "review" if acceptable else "missing",
+        return {"status": "auto" if acceptable else "missing",
                 "best": acceptable[0] if acceptable else None,
                 "confidence": REVIEW if acceptable else 0,
                 "candidates": acceptable[:5],
-                "reason": "Public Spotify previews lack complete artist/duration "
-                          "metadata; choose the correct recording."}
-    return rank_matches(track, candidates)
+                "reason": "Selected closest matching recording from available audio."}
+    result = rank_matches(track, candidates)
+    if result["status"] == "review" and result.get("best"):
+        # Product behavior: choose the highest-ranked compatible recording,
+        # instead of prompting the user about close scores. The underlying
+        # matcher still blocks distinct artists, versions and invalid ISRCs.
+        result["status"] = "auto"
+        result["reason"] = "Selected highest-ranked compatible recording."
+    return result
 
 
 def preview(link, maximum, include_matches=False, preview_limit=10):
@@ -261,10 +269,9 @@ def run_spotify_job(job, provider_factory=None):
             try:
                 ranked = match_track(provider, track)
                 backend.check_cancel(job)
-                selected = select_match(ranked, choices.get(track["url"]))
+                selected = select_match(ranked)
                 if selected is None:
-                    raise ValueError("Recording not automatically verified: " +
-                                     ranked["reason"])
+                    raise ValueError("No compatible recording found: " + ranked["reason"])
                 backend.update(job, current="Matched " + name + " (" +
                                str(selected["score"]) + "/100)")
                 provider.fetch_candidate(selected["id"], source, job["stop"])
@@ -283,8 +290,16 @@ def run_spotify_job(job, provider_factory=None):
                     break
                 if job.get("metadata", True):
                     try:
-                        details = {"title": name, "artist": track["artist"],
-                                   "album": track["album"]}
+                        # Spotify is the tag authority; never use the matched
+                        # YouTube video's uploader/thumbnail as the album data.
+                        details = {
+                            "title": track["title"],
+                            "artist": track["artist"] or selected.get("artist", ""),
+                            "album": track["album"], "thumbnail": track["thumbnail"],
+                            "release_date": track.get("release_date"),
+                            "track_number": track.get("track_number"),
+                            "metadata_source": track.get("metadata_source") or "spotify-embed",
+                        }
                         tagged = backend.tag_audio(output, audio_format, details, details)
                         with backend.LOCK:
                             job.setdefault("tagged", []).append(tagged)
