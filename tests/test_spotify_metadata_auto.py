@@ -142,3 +142,49 @@ def test_no_prompt_in_spotify_desktop_ui():
     assert "include_matches:false" in body
     assert "metadata:jobSource===\"spotify\"||el(\"metadata\").checked" in body
     assert body == (root/"index.html").read_text()
+
+
+
+def test_spotify_job_always_forwards_album_and_art_without_user_choice(monkeypatch, tmp_path):
+    import threading
+    import app as backend
+
+    class OwnedSource:
+        def metadata(self, url, maximum):
+            return {"title": "Neon Example",
+                    "tracks": [{**SPOTIFY_TAGS,
+                                "url": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+                                "duration_ms": 211000}]}
+        def search_candidates(self, track, maximum):
+            # Identical recordings yield a score tie: do not ask the user.
+            return [
+                {"id": "yt:abcdefghijk", "title": "Neon Example",
+                 "artist": "Original Artist", "duration_ms": 211000},
+                {"id": "yt:abcdefghijl", "title": "Neon Example",
+                 "artist": "Original Artist", "duration_ms": 211000},
+            ]
+        def fetch_candidate(self, chosen, destination, stopped):
+            Path(destination).write_bytes(b"AUDIO SOURCE")
+
+    received = []
+    monkeypatch.setattr(spotify.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(spotify, "transcode",
+        lambda src, dest, fmt, bitrate: Path(dest).write_bytes(b"AUDIO OUTPUT"))
+    monkeypatch.setattr(backend, "tag_audio",
+        lambda path, fmt, entry, detail: received.append(dict(detail)) or {"art_source": "spotify"})
+    folder = tmp_path / "job"
+    folder.mkdir()
+    job = {"directory": str(folder), "url":
+           "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+           "mode": "single", "format": "mp3", "quality": "192", "metadata": True,
+           "stop": threading.Event(), "status": "queued", "total": 0,
+           "done": 0, "failed": [], "tagged": [], "current": "",
+           "succeeded": 0, "track_percent": 0, "archive": None, "error": None}
+    spotify.run_spotify_job(job, provider_factory=OwnedSource)
+    assert job["status"] == "complete", job.get("error")
+    assert received[0]["title"] == "Neon Example"
+    assert received[0]["artist"] == "Original Artist"
+    assert received[0]["album"] == "Real Spotify Album"
+    assert received[0]["thumbnail"] == SPOTIFY_TAGS["thumbnail"]
+    assert received[0]["release_date"] == "2023-06-16"
+    assert received[0]["metadata_source"] == "spotify-embed"
