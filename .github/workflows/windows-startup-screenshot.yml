@@ -32,6 +32,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Windows audio runtimes could not be installed" }
           where.exe ffmpeg
           if ($LASTEXITCODE -ne 0) { throw "FFmpeg not on PATH" }
+          $denoDir = "C:\\ProgramData\\chocolatey\\lib\\deno"
+          if (-not (Test-Path (Join-Path $denoDir "deno.exe"))) { throw "Deno executable missing after installation" }
+          Add-Content -Path $env:GITHUB_PATH -Value $denoDir
+          $env:PATH = $denoDir + ";" + $env:PATH
           where.exe deno
           if ($LASTEXITCODE -ne 0) { throw "Deno not on PATH" }
       - name: Capture rendered startup UI using Windows Microsoft Edge
