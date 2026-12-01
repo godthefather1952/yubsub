@@ -72,3 +72,20 @@ def test_bitrate_slider_has_four_snap_stops_and_retains_quality_contract():
     assert 'name="quality" value="192" checked hidden' in ui
     assert 'class="quality-grid"' not in ui
     assert 'class="quality-option"' not in ui
+
+
+def test_audio_format_uses_sliding_pill_with_subtle_yellow_glow():
+    ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    assert 'id="format-pill-group" role="radiogroup"' in ui
+    assert 'class="format-selection-pill" aria-hidden="true"' in ui
+    assert 'background:var(--yellow);box-shadow:0 0 16px' in ui
+    assert 'transform:translateX(var(--format-position,0%))' in ui
+    assert 'transition:transform .28s cubic-bezier' in ui
+    assert 'const syncFormatPill = () =>' in ui
+    assert 'formatPill.style.setProperty("--format-position"' in ui
+    assert 'syncFormatPill();' in ui
+    assert '@media(prefers-reduced-motion:reduce)' in ui
+    # Actual radio inputs remain authoritative for the download format.
+    for fmt in ("mp3", "flac", "wav"):
+        assert f'name="format" value="{fmt}"' in ui
+    assert 'format:jobFormat' in ui
