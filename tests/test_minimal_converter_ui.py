@@ -54,3 +54,20 @@ def test_controls_and_download_behavior_are_preserved():
     assert 'metadata:jobSource==="spotify"||el("metadata").checked' in ui
     assert 'const fmt = selectedFormat().toUpperCase()' in ui
     assert 'el("go").disabled=NEEDS_API||(spotify&&!spotifyAvailable)' in ui
+
+
+def test_bitrate_slider_has_four_snap_stops_and_retains_quality_contract():
+    ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    assert 'id="bitrate-slider" min="0" max="3" step="1" value="1"' in ui
+    assert 'id="bitrate-value" for="bitrate-slider">192</output>' in ui
+    assert 'const BITRATE_VALUES = [128,192,256,320]' in ui
+    assert 'bitrateSlider.addEventListener("input"' in ui
+    assert 'button.addEventListener("click",()=>setBitrateIndex(index))' in ui
+    assert 'bitrateSlider.setAttribute("aria-valuetext",quality+" kbps")' in ui
+    assert 'const checked=document.querySelector(\'input[name="quality"]:checked\');' in ui
+    for bitrate in ("128", "192", "256", "320"):
+        assert f'data-bitrate="{bitrate}"' in ui
+        assert f'name="quality" value="{bitrate}"' in ui
+    assert 'name="quality" value="192" checked hidden' in ui
+    assert 'class="quality-grid"' not in ui
+    assert 'class="quality-option"' not in ui
