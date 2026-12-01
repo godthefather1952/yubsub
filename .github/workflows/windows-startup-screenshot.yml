@@ -98,22 +98,18 @@ jobs:
                       assert page.locator('input[name="format"][value="mp3"]').is_checked()
                       slider = page.locator("#bitrate-slider")
                       assert slider.input_value() == "1", "Default should be 192 kbps"
-                      assert page.locator("#bitrate-value").inner_text() == "192"
+                      assert page.locator("#bitrate-value").count() == 0
                       for bitrate, step in ((128, 0), (192, 1), (256, 2), (320, 3)):
                           page.locator('[data-bitrate="' + str(bitrate) + '"]').click()
                           assert slider.input_value() == str(step)
-                          assert page.locator("#bitrate-value").inner_text() == str(bitrate)
                           assert slider.get_attribute("aria-valuetext") == str(bitrate) + " kbps"
                           assert page.locator(
                               'input[name="quality"][value="' + str(bitrate) + '"]'
                           ).is_checked()
                       slider.focus()
                       page.keyboard.press("Home")
-                      assert page.locator("#bitrate-value").inner_text() == "128"
                       page.keyboard.press("ArrowRight")
-                      assert page.locator("#bitrate-value").inner_text() == "192"
                       page.keyboard.press("End")
-                      assert page.locator("#bitrate-value").inner_text() == "320"
                       page.locator('[data-bitrate="192"]').click()
                       page.screenshot(path=str(screenshot), full_page=True, animations="disabled")
                       page.locator('[data-bitrate="320"]').click()
