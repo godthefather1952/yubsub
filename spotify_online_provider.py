@@ -94,9 +94,32 @@ def _artist(artists):
 
 
 def _cover(entity):
-    cover = entity.get("coverArt") or {}
-    sources = cover.get("sources", []) if isinstance(cover, dict) else []
-    return str(sources[0].get("url") or "")[:1024] if sources and isinstance(sources[0], dict) else ""
+    """Use a track's release art rather than a playlist's generic cover."""
+    for candidate in (entity, entity.get("album") or {}, entity.get("albumOfTrack") or {}):
+        if not isinstance(candidate, dict):
+            continue
+        cover = candidate.get("coverArt") or candidate.get("images") or {}
+        sources = cover.get("sources", []) if isinstance(cover, dict) else cover
+        if isinstance(sources, list):
+            for item in sources:
+                if isinstance(item, dict) and item.get("url"):
+                    return str(item["url"])[:1024]
+        thumbnail = candidate.get("thumbnail_url") or candidate.get("image")
+        if isinstance(thumbnail, str) and thumbnail.startswith("https://"):
+            return thumbnail[:1024]
+    return ""
+
+
+def _album_name(entity):
+    for key in ("album", "albumOfTrack", "release"):
+        value = entity.get(key)
+        if isinstance(value, dict):
+            name = value.get("name") or value.get("title")
+            if name:
+                return str(name).strip()[:230]
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:230]
+    return str(entity.get("albumName") or "").strip()[:230]
 
 
 def _song(item, canonical, album="", cover=""):
@@ -113,9 +136,13 @@ def _song(item, canonical, album="", cover=""):
     if not isinstance(explicit, bool):
         explicit = item.get("explicit")
     return {
-        "url": canonical, "title": title, "artist": artist, "album": album,
+        "url": canonical, "title": title, "artist": artist,
+        "album": _album_name(item) or album,
         "duration_ms": duration_ms, "explicit": explicit if isinstance(explicit, bool) else None,
-        "thumbnail": cover, "isrc": "", "version": "",
+        "thumbnail": _cover(item) or cover,
+        "isrc": str(item.get("isrc") or "")[:25],
+        "track_number": item.get("trackNumber") or item.get("track_number"),
+        "release_date": item.get("releaseDate") or item.get("release_date"),
         "metadata_source": "spotify-embed" if artist else "spotify-oembed",
     }
 
@@ -124,8 +151,7 @@ def parse_entity(entity, link, mode, maximum):
     from spotify_source import spotify_url
     cover = _cover(entity)
     if mode == "single":
-        song = _song(entity, link, album=str((entity.get("album") or {}).get("name") or "")
-                     if isinstance(entity.get("album"), dict) else "", cover=cover)
+        song = _song(entity, link, album=_album_name(entity), cover=cover)
         if not song["title"]:
             raise ValueError("Spotify song has no title.")
         return {"title": song["title"], "tracks": [song]}
