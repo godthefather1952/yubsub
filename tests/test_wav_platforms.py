@@ -48,7 +48,7 @@ def test_desktop_release_versions_are_synced_for_wav():
         read("windows-app/VERSION").strip(),
         read("chromeos-app/VERSION").strip(),
     ]
-    assert versions == ["0.6.0", "0.6.0", "0.6.0"]  # Spotify desktop RC
+    assert versions == ["0.6.1", "0.6.1", "0.6.1"]  # Spotify desktop RC
 
 
 def test_releases_publish_to_distinct_signed_channels():
