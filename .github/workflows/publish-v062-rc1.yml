@@ -1,0 +1,129 @@
+name: Publish YUBSUB v0.6.2 RC1 test builds
+
+# One-shot prerelease from already verified artifacts. Intentionally does not
+# change main, create stable update manifests, or push to updater feeds.
+on:
+  push:
+    branches:
+      - fix/spotify-track-artwork-windows-console-v062
+    paths:
+      - .github/workflows/publish-v062-rc1.yml
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-yubsub-v062-rc1
+  cancel-in-progress: false
+
+jobs:
+  prerelease:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: yubsub-v0.6.2-rc.1
+      VERIFIED_SHA: 2e27b7e5f57626bcc2707cf15d238b52903cdfa5
+    steps:
+      - name: Confirm verified artifact provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in 46783815825 46783815808 46783815871 46783815887; do
+            sha="$(gh run view "$run" --json headSha --jq '.headSha')"
+            conclusion="$(gh run view "$run" --json conclusion --jq '.conclusion')"
+            if [[ "$sha" != "$VERIFIED_SHA" || "$conclusion" != "success" ]]; then
+              echo "::error::Run $run is not a successful build of the pinned v0.6.2 commit."
+              exit 1
+            fi
+          done
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::RC1 already exists; refusing to overwrite or republish."
+            exit 1
+          fi
+          echo "All artifact builds belong to the exact verified commit."
+
+      - name: Download five tested platform packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/{windows,mac-intel,mac-arm,chrome-amd64,chrome-arm64} release
+          gh run download 46783815825 --name YUBSUB-Windows-x64 --dir artifacts/windows
+          gh run download 46783815808 --name YUBSUB-Intel --dir artifacts/mac-intel
+          gh run download 46783815808 --name YUBSUB-Apple-Silicon --dir artifacts/mac-arm
+          gh run download 46783815871 --name YUBSUB-ChromeOS-amd64 --dir artifacts/chrome-amd64
+          gh run download 46783815871 --name YUBSUB-ChromeOS-arm64 --dir artifacts/chrome-arm64
+          cp artifacts/windows/YUBSUB-Setup-v0.6.2.exe release/
+          cp artifacts/windows/YUBSUB-Windows-x64-Portable-v0.6.2.zip release/
+          cp artifacts/mac-intel/YUBSUB-macOS-Intel.zip release/
+          cp artifacts/mac-arm/YUBSUB-macOS-Apple-Silicon.zip release/
+          cp artifacts/chrome-amd64/yubsub_0.6.2_amd64.deb release/
+          cp artifacts/chrome-arm64/yubsub_0.6.2_arm64.deb release/
+
+      - name: Verify packages and record SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s release/YUBSUB-Setup-v0.6.2.exe
+          unzip -tq release/YUBSUB-Windows-x64-Portable-v0.6.2.zip
+          unzip -tq release/YUBSUB-macOS-Intel.zip
+          unzip -tq release/YUBSUB-macOS-Apple-Silicon.zip
+          test "$(dpkg-deb --field release/yubsub_0.6.2_amd64.deb Version)" = "0.6.2"
+          test "$(dpkg-deb --field release/yubsub_0.6.2_arm64.deb Version)" = "0.6.2"
+          test "$(dpkg-deb --field release/yubsub_0.6.2_amd64.deb Architecture)" = "amd64"
+          test "$(dpkg-deb --field release/yubsub_0.6.2_arm64.deb Architecture)" = "arm64"
+          cd release
+          sha256sum YUBSUB-Setup-v0.6.2.exe \
+                    YUBSUB-Windows-x64-Portable-v0.6.2.zip \
+                    YUBSUB-macOS-Intel.zip \
+                    YUBSUB-macOS-Apple-Silicon.zip \
+                    yubsub_0.6.2_amd64.deb \
+                    yubsub_0.6.2_arm64.deb > SHA256SUMS-v0.6.2-rc1.txt
+          sha256sum -c SHA256SUMS-v0.6.2-rc1.txt
+
+      - name: Publish explicitly labeled prerelease (not an auto-update)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'EOF'
+          # YUBSUB v0.6.2 RC1 — Windows, macOS and ChromeOS test builds
+
+          This is a **prerelease for testing**, not the stable production release. It does not update stable channels automatically.
+
+          ## What's changed
+          - Refined dark interface, streamlined copy and spacing
+          - MP3 / FLAC / WAV animated yellow format-selection pill
+          - Compact snap-to-four MP3 quality slider (128, 192, 256, 320 kbps)
+          - Per-track Spotify album metadata and artwork, safer verified album-art fallback, and automatic Spotify-to-YouTube selection
+          - Windows console-popup suppression for background tools
+
+          ## Test packages
+          - Windows x64: installer (.exe) and portable ZIP
+          - macOS: separate Intel and Apple Silicon app ZIPs
+          - ChromeOS Linux: separate amd64 and arm64 Debian (.deb) packages
+          - SHA256SUMS-v0.6.2-rc1.txt: asset integrity checksums
+
+          ## Important tester notes
+          - Verify a mixed-album Spotify playlist, correct per-track covers, audio formats, and successful downloads.
+          - Check Windows for unwanted CMD windows and both Mac/ChromeOS for save/open behavior.
+          - Windows installer is not Authenticode-signed; macOS test app is not Apple-notarized and may require security approval.
+          - No signed stable updater manifests or Sparkle appcast are published in this RC. Update channels remain unchanged.
+          - The source is pinned to verified commit `2e27b7e5f57626bcc2707cf15d238b52903cdfa5`.
+          - Use downloads only for content you are authorized to convert.
+          EOF
+          gh release create "$RELEASE_TAG" \
+            release/YUBSUB-Setup-v0.6.2.exe \
+            release/YUBSUB-Windows-x64-Portable-v0.6.2.zip \
+            release/YUBSUB-macOS-Intel.zip \
+            release/YUBSUB-macOS-Apple-Silicon.zip \
+            release/yubsub_0.6.2_amd64.deb \
+            release/yubsub_0.6.2_arm64.deb \
+            release/SHA256SUMS-v0.6.2-rc1.txt \
+            --target "$VERIFIED_SHA" \
+            --title "YUBSUB v0.6.2 RC1 — Windows, macOS & ChromeOS" \
+            --notes-file release-notes.md \
+            --prerelease \
+            --latest=false
+          gh release view "$RELEASE_TAG" --json url,isPrerelease,isDraft,tagName --jq '{url,isPrerelease,isDraft,tagName}'

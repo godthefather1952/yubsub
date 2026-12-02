@@ -1,0 +1,115 @@
+name: Publish YUBSUB v0.6.2 RC2 Windows artwork test build
+
+# Publish the exact passing Windows build for the new Spotify-cover changes.
+# Deliberately does not release stable, merge branches, or alter signed updaters.
+on:
+  push:
+    branches:
+      - fix/spotify-track-artwork-windows-console-v062
+    paths:
+      - .github/workflows/publish-windows-v062-rc2.yml
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-yubsub-windows-v062-rc2
+  cancel-in-progress: false
+
+jobs:
+  release-windows-rc2:
+    name: Windows v0.6.2 RC2 preview installers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERIFIED_SHA: f1ad6131136189d4f43ce63e3008e80bbc7af57c
+      RELEASE_TAG: yubsub-v0.6.2-rc.2
+    steps:
+      - name: Verify exact tested source and release target
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in 46798278770 46798278780 46798278750; do
+            sha="$(gh run view "$run" --json headSha --jq '.headSha')"
+            result="$(gh run view "$run" --json conclusion --jq '.conclusion')"
+            [[ "$sha" == "$VERIFIED_SHA" && "$result" == "success" ]] || {
+              echo "::error::Required Windows build/test run $run was not successful for the verified commit"
+              exit 1
+            }
+          done
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "::error::Release $RELEASE_TAG already exists. Refusing to overwrite."
+            exit 1
+          fi
+          echo "Windows installer, checks and tests all passed on $VERIFIED_SHA"
+
+      - name: Download tested Windows installer and portable ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          gh run download 46798278770 --name YUBSUB-Windows-x64 --dir release
+          test -s release/YUBSUB-Setup-v0.6.2.exe
+          test -s release/YUBSUB-Windows-x64-Portable-v0.6.2.zip
+
+      - name: Verify installer, portable archive, and SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          exe = Path("release/YUBSUB-Setup-v0.6.2.exe")
+          assert exe.open("rb").read(2) == b"MZ", "Windows executable has invalid header"
+          assert exe.stat().st_size > 5_000_000, "Unexpected installer size"
+          PY
+          unzip -tq release/YUBSUB-Windows-x64-Portable-v0.6.2.zip
+          (
+            cd release
+            sha256sum YUBSUB-Setup-v0.6.2.exe YUBSUB-Windows-x64-Portable-v0.6.2.zip > SHA256SUMS-windows-rc2.txt
+            sha256sum -c SHA256SUMS-windows-rc2.txt
+          )
+
+      - name: Publish Windows-only RC2 prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'EOF'
+          # YUBSUB v0.6.2 RC2 — Windows test installer
+
+          This is a **Windows-only prerelease** for testing Spotify metadata and artwork corrections. It is not a signed stable auto-update.
+
+          ## Updated from RC1
+          - During Spotify downloads, show the current song title rather than a matching score such as (98/100).
+          - Resolve every Spotify playlist track's individual metadata with four-worker prefetch and ID-based caching, without the previous 48-second playlist-wide cutoff.
+          - Prefer real Spotify track artwork, then verified MusicBrainz/ Cover Art Archive release and release-group artwork; never substitute unrelated YouTube cover imagery.
+          - Reopen each MP3/FLAC/WAV export to verify embedded cover artwork.
+          - Show counts of successfully embedded vs unavailable artwork, with per-song missing-cover reasons in the UI and in playlist ZIPs when relevant.
+
+          ## Download options
+          - **YUBSUB-Setup-v0.6.2.exe**: Windows x64 installer
+          - **YUBSUB-Windows-x64-Portable-v0.6.2.zip**: run without installing
+          - **SHA256SUMS-windows-rc2.txt**: file-integrity checksums
+
+          ## Verification and limitations
+          - Pinned to verified code commit `f1ad6131136189d4f43ce63e3008e80bbc7af57c`.
+          - Automated suite and Windows packaging completed successfully.
+          - Live public Spotify artwork was retrieved and embedded into generated test audio for 8 of 8 sampled playlist songs. This does **not** certify that every 100-song playlist will have artwork.
+          - A 100-track test using generated audio verified the 96/4 artwork-reporting behavior.
+          - Spotify public metadata may omit album names; verified fallbacks are best-effort.
+          - This Windows installer is not Authenticode code-signed and may trigger a SmartScreen prompt.
+          - No stable updater manifests, signed channels, or official versions are replaced.
+          EOF
+
+          gh release create "$RELEASE_TAG" \
+            release/YUBSUB-Setup-v0.6.2.exe \
+            release/YUBSUB-Windows-x64-Portable-v0.6.2.zip \
+            release/SHA256SUMS-windows-rc2.txt \
+            --target "$VERIFIED_SHA" \
+            --title "YUBSUB v0.6.2 RC2 — Windows Spotify Artwork Test" \
+            --notes-file release-notes.md \
+            --prerelease \
+            --latest=false
+          gh release view "$RELEASE_TAG" --json url,isDraft,isPrerelease,tagName

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from windowless_subprocess import background_audio_process_options
 
 
 def resources_dir():
@@ -27,6 +28,7 @@ def configure_runtime():
     os.environ.setdefault("MAX_ACTIVE_JOBS", "1")
 
 
+
 def smoke_test():
     """Works on Windows CI without opening a graphical window."""
     import json
@@ -39,8 +41,8 @@ def smoke_test():
         binary = shutil.which(name)
         assert binary and Path(binary).is_file(), f"Bundled {name}.exe missing"
         args = [binary, "--version" if name == "deno" else "-version"]
-        process = subprocess.run(args, capture_output=True, text=True, timeout=25, check=True,
-                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        process = subprocess.run(args, capture_output=True, text=True, timeout=25,
+                                 check=True, **background_audio_process_options())
         found[name] = process.stdout.splitlines()[0] if process.stdout else name
         assert str((resources_dir() / "bin").resolve()).lower() in str(Path(binary).resolve()).lower(), name
     client = backend.app.test_client()

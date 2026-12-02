@@ -1,0 +1,108 @@
+name: Publish YUBSUB Spotify release candidate
+
+# Only a final UI-source commit triggers public prerelease packaging.
+# Never runs on main; does not modify stable appcasts or update channels.
+on:
+  push:
+    branches: ["feature/spotify-source-adapters-v060"]
+    paths:
+      - "static/index.html"
+      - "tests/test_wav_platforms.py"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: yubsub-v0.6.1-rc.1
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm isolated beta version and branch
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/feature/spotify-source-adapters-v060"
+          for version in mac-app/VERSION windows-app/VERSION chromeos-app/VERSION; do
+            test "$(tr -d '[:space:]' < "$version")" = "0.6.1"
+          done
+          if gh release view yubsub-v0.6.1-rc.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::RC release already exists; refusing to overwrite files."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Wait for five successful CI workflows on exact source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/wait_for_rc_checks.py
+
+      - name: Retrieve verified test binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p downloaded release-assets
+
+          read_run() {
+            python3 -c 'import json,sys; print(json.load(open("ci-runs.json"))["runs"][sys.argv[1]])' "$1"
+          }
+          mac="$(read_run mac)"
+          windows="$(read_run windows)"
+          chromeos="$(read_run chromeos)"
+
+          gh run download "$mac" --repo "$GITHUB_REPOSITORY" --name YUBSUB-Intel --dir downloaded/mac-intel
+          gh run download "$mac" --repo "$GITHUB_REPOSITORY" --name YUBSUB-Apple-Silicon --dir downloaded/mac-arm
+          gh run download "$windows" --repo "$GITHUB_REPOSITORY" --name YUBSUB-Windows-x64 --dir downloaded/windows
+          gh run download "$chromeos" --repo "$GITHUB_REPOSITORY" --name YUBSUB-ChromeOS-amd64 --dir downloaded/chromeos-x64
+          gh run download "$chromeos" --repo "$GITHUB_REPOSITORY" --name YUBSUB-ChromeOS-arm64 --dir downloaded/chromeos-arm
+
+          copy_exact() {
+            local root="$1" filename="$2" count source
+            count="$(find "$root" -type f -name "$filename" | wc -l | tr -d '[:space:]')"
+            if [ "$count" != "1" ]; then
+              echo "::error::Expected one $filename from $root, found $count"
+              exit 1
+            fi
+            source="$(find "$root" -type f -name "$filename" -print -quit)"
+            cp "$source" "release-assets/$filename"
+          }
+          copy_exact downloaded/mac-intel YUBSUB-macOS-Intel.zip
+          copy_exact downloaded/mac-arm YUBSUB-macOS-Apple-Silicon.zip
+          copy_exact downloaded/windows YUBSUB-Setup-v0.6.1.exe
+          copy_exact downloaded/windows YUBSUB-Windows-x64-Portable-v0.6.1.zip
+          copy_exact downloaded/chromeos-x64 yubsub_0.6.1_amd64.deb
+          copy_exact downloaded/chromeos-arm yubsub_0.6.1_arm64.deb
+          (cd release-assets && sha256sum *.zip *.exe *.deb > SHA256SUMS-rc.txt)
+
+      - name: Inspect all packaged files
+        run: |
+          set -euo pipefail
+          test "$(find release-assets -maxdepth 1 -type f | wc -l)" -eq 7
+          unzip -tq release-assets/YUBSUB-macOS-Intel.zip
+          unzip -tq release-assets/YUBSUB-macOS-Apple-Silicon.zip
+          unzip -tq release-assets/YUBSUB-Windows-x64-Portable-v0.6.1.zip
+          test "$(dpkg-deb --field release-assets/yubsub_0.6.1_amd64.deb Version)" = "0.6.1"
+          test "$(dpkg-deb --field release-assets/yubsub_0.6.1_arm64.deb Version)" = "0.6.1"
+          (cd release-assets && sha256sum -c SHA256SUMS-rc.txt)
+          echo "Six candidate installers and archives validated."
+
+      - name: Publish clearly labeled prerelease without altering v0.5.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create yubsub-v0.6.1-rc.1 release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "YUBSUB v0.6.1 Release Candidate 1 — Spotify Beta" \
+            --notes-file RELEASE_CANDIDATE.md \
+            --prerelease \
+            --latest=false
+          echo "RC published; official desktop v0.5.1 remains unchanged."

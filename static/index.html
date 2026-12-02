@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0c0e">
+  <meta name="yubsub-release-channel" content="v0.6.2-rc.1">
   <meta name="description" content="YUBSUB by 2.wav. Turn authorized YouTube playlists into organized MP3 ZIP archives.">
   <title>YUBSUB — Your playlist. One ZIP.</title>
   <style>
@@ -58,10 +59,22 @@
     #url::placeholder{color:#767878}
     .paste{border:1px solid #545453;background:#26282b;color:#f3f1e6;border-radius:9px;font-size:11px;font-weight:850;padding:12px 15px;white-space:nowrap}
     .paste:hover{background:#373a3e}
-    .mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:27px}
-    .audio-format-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-    .audio-format-grid .mode-option small{font-size:9px}
+    .mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:0}
+    .audio-format-grid{--format-position:0%;position:relative;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:5px;border:1px solid #4e4c3c;border-radius:999px;background:#101113;isolation:isolate}
+    .format-selection-pill{position:absolute;z-index:0;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/3);border-radius:999px;background:var(--yellow);box-shadow:0 0 16px #fbe05248,inset 0 1px 0 #fff6c2;pointer-events:none;transform:translateX(var(--format-position,0%));transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+    .audio-format-grid .mode-option{position:relative;z-index:1}
+    .audio-format-grid .mode-option span{min-height:53px;border:0;border-radius:999px;background:transparent;color:#c4c3bb;transition:color .18s ease}
+    .audio-format-grid .mode-option b{font-size:15px}
+    .audio-format-grid .mode-option input:checked+span{border:0;background:transparent;color:#161616}
+    .audio-format-grid .mode-option input:focus-visible+span{outline:2px solid var(--white);outline-offset:-2px}
+    .audio-format-grid .mode-option:hover input:not(:checked)+span{color:#fff2ae}
     .mode-option{display:block;cursor:pointer;position:relative}
+    .mode-option[hidden]{display:none!important}
+    .source-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px}
+    .spotify-preview{margin:15px 0 0;background:#191c1e;border:1px solid #3d3d37;border-radius:12px;padding:14px}
+    .spotify-preview-header{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--yellow);font-size:11px;font-weight:800}
+    .spotify-preview ul{list-style:none;margin:12px 0 0;padding:0}
+    .spotify-preview li{padding:8px 0;border-top:1px solid #ffffff14;color:var(--white);font-size:12px}
     .mode-option input{position:absolute;opacity:0;pointer-events:none}
     .mode-option span{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;min-height:66px;border:1px solid #414348;background:#111316;color:#e6e5df;border-radius:11px;transition:border-color .18s,background .18s,color .18s}
     .mode-option b{font-size:13px;font-weight:950;letter-spacing:.06em}
@@ -70,21 +83,26 @@
     .mode-option input:checked+span small{color:#e2d894}
     .mode-option input:focus-visible+span{outline:2px solid white;outline-offset:3px}
     .mode-option input:disabled+span{opacity:.6;cursor:not-allowed}
-    .middle{margin-top:28px}
-    .quality-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-    .quality-option{position:relative;display:block;cursor:pointer}
-    .quality-option input{position:absolute;opacity:0;pointer-events:none}
-    .quality-option span{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px;min-height:66px;border-radius:11px;background:#111316;border:1px solid #414348;color:#e6e5df;transition:all .18s}
-    .quality-option b{font-size:18px;font-weight:950;letter-spacing:-.04em}
-    .quality-option small{font-size:9px;color:#9d9e9b;font-weight:700;letter-spacing:.08em}
-    .quality-option input:checked+span{background:#fbe05216;border-color:var(--yellow);color:var(--yellow)}
-    .quality-option input:focus-visible+span{outline:2px solid white;outline-offset:3px}
+    #mode-controls{margin-top:24px}
+    .middle{margin-top:24px}
+    .bitrate-control{padding:13px 16px 16px;border:1px solid #4b452c;border-radius:15px;background:linear-gradient(#fbe05209 1px,transparent 1px) 0 0/44px 44px,linear-gradient(90deg,#fbe05209 1px,transparent 1px) 0 0/44px 44px,linear-gradient(145deg,#1e1b14,#121314)}
+    .bitrate-slider-shell{height:65px;padding:0 25px;display:flex;align-items:center}
+    #bitrate-slider{width:100%;height:14px;margin:0;border:0;border-radius:50px;appearance:none;-webkit-appearance:none;background:linear-gradient(90deg,var(--yellow) 0%,var(--yellow) var(--bitrate-progress,33.333%),#514924 var(--bitrate-progress,33.333%),#514924 100%);box-shadow:0 0 15px #fbe05224,0 0 0 1px #fbe05230;cursor:pointer;touch-action:pan-y}
+    #bitrate-slider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:58px;height:58px;border:2px solid #ffe77d;border-radius:16px;background-color:var(--yellow);background-image:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2048%2048'%3E%3Cpath%20d='M8%2020v8%20M16%2011v26%20M24%206v36%20M32%2012v24%20M40%2020v8'%20fill='none'%20stroke='%23151515'%20stroke-width='5'%20stroke-linecap='round'/%3E%3C/svg%3E");background-size:34px 34px;background-repeat:no-repeat;background-position:center;box-shadow:0 0 22px #fbe05280;cursor:grab}
+    #bitrate-slider::-moz-range-thumb{width:54px;height:54px;border:2px solid #ffe77d;border-radius:16px;background-color:var(--yellow);background-image:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2048%2048'%3E%3Cpath%20d='M8%2020v8%20M16%2011v26%20M24%206v36%20M32%2012v24%20M40%2020v8'%20fill='none'%20stroke='%23151515'%20stroke-width='5'%20stroke-linecap='round'/%3E%3C/svg%3E");background-size:34px 34px;background-repeat:no-repeat;background-position:center;box-shadow:0 0 22px #fbe05280;cursor:grab}
+    #bitrate-slider:active::-webkit-slider-thumb{cursor:grabbing}
+    #bitrate-slider:active::-moz-range-thumb{cursor:grabbing}
+    #bitrate-slider:focus-visible{outline:2px solid var(--white);outline-offset:13px}
+    .bitrate-stops{display:flex;align-items:center;justify-content:space-between;margin-top:1px}
+    .bitrate-stop{width:50px;min-height:40px;padding:6px 2px;border:0;border-radius:8px;background:transparent;color:#b6aa6c;font-size:18px;font-weight:900;font-variant-numeric:tabular-nums;cursor:pointer}
+    .bitrate-stop[aria-pressed="true"]{color:var(--yellow);text-shadow:0 0 12px #fbe05255}
+    .bitrate-stop:hover{color:#fff1a7}
+    .bitrate-stop:focus-visible{outline:2px solid var(--yellow);outline-offset:1px}
     .meta-option{display:flex;gap:12px;align-items:center;margin-top:17px;padding:13px 14px;border:1px solid #44463c;border-radius:11px;background:#fbe0520a;cursor:pointer}
     .meta-option input{accent-color:var(--yellow);width:19px;height:19px;flex-shrink:0}
     .meta-option span{display:flex;flex-direction:column;gap:4px}
     .meta-option b{font-size:11px;letter-spacing:.055em;color:#efeee3}
     .meta-option small{font-size:10px;color:#b1b2a4;line-height:1.45}
-    .note{color:#91918e;font-size:11px;line-height:1.5;margin:10px 0 0}
     .submit{width:100%;display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--yellow);color:#151515;border:0;border-radius:12px;font-size:14px;font-weight:950;padding:18px 20px;margin-top:29px;transition:transform .15s,filter .15s}
     .submit:hover:not(:disabled){transform:translateY(-2px);filter:brightness(1.06)}
     .submit .arr{font-size:23px;line-height:.8}
@@ -114,8 +132,10 @@
     [hidden]{display:none!important}
     @media(max-width:1000px){.main{grid-template-columns:minmax(0,1fr) minmax(340px,1fr);gap:30px;padding:80px 0}.headline{font-size:clamp(65px,9.2vw,95px)}.workspace-body{padding:23px}.workspace-head{padding:22px 23px}.art{height:95px}}
     @media(max-width:760px){.mast{height:80px}.mastnav a{display:none}.main{grid-template-columns:1fr;padding:65px 0 70px;gap:38px}.headline{font-size:clamp(66px,14.2vw,110px)}.deck{margin-top:22px}.art{display:none}.workspace{max-width:620px;width:100%;margin:0 auto}.stripinner{grid-template-columns:1fr;gap:20px}.step{padding:0 0 17px!important;border-right:0;border-bottom:1px solid #ffffff21}.step:last-child{border:0;padding-bottom:0!important}.footer{flex-direction:column;gap:13px}.legal{text-align:left}}
-    @media(max-width:380px){.container{padding-left:14px;padding-right:14px}.brandname{font-size:22px}.topbadge{font-size:9px;padding:9px}.headline{font-size:59px}.workspace-head{padding:17px}.workspace-body{padding:18px 15px}.quality-grid{gap:5px}.quality-option b{font-size:16px}.quality-option span{min-height:62px}.field-help{display:none}}
+    @media(max-width:380px){.container{padding-left:14px;padding-right:14px}.brandname{font-size:22px}.topbadge{font-size:9px;padding:9px}.headline{font-size:59px}.workspace-head{padding:17px}.workspace-body{padding:18px 15px}.bitrate-control{padding:13px 10px 15px}.bitrate-stop{font-size:16px}.field-help{display:none}}
     @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+      .match-status{font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--yellow);margin-top:5px}
+    .match-review{display:block;width:100%;background:#292a2b;border:1px solid #66655b;border-radius:8px;color:#f4f3ee;margin-top:8px;padding:9px;font-size:12px}
   </style>
 </head>
 <body>
@@ -125,7 +145,7 @@
         <span class="brandicon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 18V14M9 24V8M14 20V12M19 27V5M24 22V10M29 18V14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>
         <span class="brandwords"><span class="brandname">yubsub<span style="color:var(--yellow)">.</span></span><span class="byline">BY 2.WAV</span></span>
       </a>
-      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>PLAYLIST TO MP3</span></div>
+      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.6.2 BETA</span></div>
     </header>
     <main class="main">
       <section aria-labelledby="headline">
@@ -144,33 +164,55 @@
         </div>
         <div class="workspace-body">
           <form id="form">
-            <div class="field-head"><span class="mode-heading"><span class="num">01 /</span> CONVERSION MODE</span><span class="field-help">Choose what to download</span></div>
+            <div class="field-head"><label for="url"><span class="num">01 /</span> <span id="linklabel">PASTE A LINK</span></label><span class="field-help" id="url-source-help">Spotify or YouTube</span></div>
+            <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="Paste a Spotify or YouTube link"><button type="button" class="paste" id="paste">PASTE</button></div>
+            <div class="spotify-preview" id="spotify-preview" hidden aria-live="polite">
+              <div class="spotify-preview-header"><span id="spotify-preview-title">SPOTIFY PREVIEW</span><span id="spotify-preview-count"></span></div>
+              <ul id="spotify-preview-tracks"></ul>
+            </div>
+            <div id="source-controls" hidden>
+            <div class="field-head"><span class="mode-heading"><span class="num">00 /</span> AUDIO SOURCE</span><span class="field-help">Auto-detects pasted links</span></div>
+            <div class="mode-grid source-grid" role="radiogroup" aria-label="Audio source">
+              <label class="mode-option"><input type="radio" name="source" value="youtube" checked><span><b>YOUTUBE</b><small>VIDEO + MUSIC</small></span></label>
+              <label class="mode-option"><input type="radio" name="source" value="spotify"><span><b>SPOTIFY</b><small>AUTO-MATCH AUDIO</small></span></label>
+            </div>
+                        </div>
+            <div id="mode-controls">
+<div class="field-head"><span class="mode-heading"><span class="num">01 /</span> CONVERSION MODE</span></div>
             <div class="mode-grid" role="radiogroup" aria-label="Conversion mode">
               <label class="mode-option"><input type="radio" name="mode" value="playlist" checked><span><b>PLAYLIST</b><small id="playlist-format-hint">MP3 ZIP ARCHIVE</small></span></label>
-              <label class="mode-option"><input type="radio" name="mode" value="single"><span><b>SINGLE VIDEO</b><small id="single-format-hint">ONE MP3 FILE</small></span></label>
+              <label class="mode-option"><input type="radio" name="mode" value="single"><span><b id="single-mode-title">SINGLE VIDEO</b><small id="single-format-hint">ONE MP3 FILE</small></span></label>
+              <label class="mode-option" id="album-option" hidden><input type="radio" name="mode" value="album"><span><b>ALBUM</b><small>ZIP ARCHIVE</small></span></label>
             </div>
-            <div class="field-head"><label for="url"><span class="num">02 /</span> <span id="linklabel">PASTE PLAYLIST LINK</span></label><span class="field-help">YouTube or YouTube Music</span></div>
-            <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="https://youtube.com/playlist?list=..." aria-describedby="modehint"><button type="button" class="paste" id="paste">PASTE</button></div>
-            <p class="note" id="modehint">Download multiple videos as one MP3 ZIP archive.</p>
+            </div>
             <div class="middle">
-              <div class="field-head"><span class="mode-heading"><span class="num">03 /</span> AUDIO FORMAT</span><span class="field-help">Choose MP3 or FLAC</span></div>
-              <div class="mode-grid audio-format-grid" role="radiogroup" aria-label="Audio output format">
-                <label class="mode-option"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b><small>SMALLER FILES</small></span></label>
-                <label class="mode-option"><input type="radio" name="format" value="flac"><span><b>FLAC</b><small>LOSSLESS FILE</small></span></label>
-                <label class="mode-option"><input type="radio" name="format" value="wav"><span><b>WAV</b><small>16-BIT PCM</small></span></label>
+              <div class="field-head"><span class="mode-heading"><span class="num">02 /</span> AUDIO FORMAT</span></div>
+              <div class="mode-grid audio-format-grid" id="format-pill-group" role="radiogroup" aria-label="Audio output format">
+                <span class="format-selection-pill" aria-hidden="true"></span>
+                <label class="mode-option"><input type="radio" name="format" value="mp3" checked><span><b>MP3</b></span></label>
+                <label class="mode-option"><input type="radio" name="format" value="flac"><span><b>FLAC</b></span></label>
+                <label class="mode-option"><input type="radio" name="format" value="wav"><span><b>WAV</b></span></label>
               </div>
-              <p class="note" id="formathint">MP3 is best for everyday listening and sharing.</p>
             </div>
             <div class="middle" id="quality-section">
               <div class="field-head"><label><span class="num">04 /</span> CHOOSE AUDIO QUALITY</label><span class="field-help">MP3 bitrate</span></div>
-              <div class="quality-grid" role="group" aria-label="MP3 bitrate">
-                <label class="quality-option"><input type="radio" name="quality" value="128"><span><b>128</b><small>KBPS</small></span></label>
-                <label class="quality-option"><input type="radio" name="quality" value="192" checked><span><b>192</b><small>KBPS</small></span></label>
-                <label class="quality-option"><input type="radio" name="quality" value="256"><span><b>256</b><small>KBPS</small></span></label>
-                <label class="quality-option"><input type="radio" name="quality" value="320"><span><b>320</b><small>KBPS</small></span></label>
+              <div class="bitrate-control">
+                <div class="bitrate-slider-shell">
+                  <input type="range" id="bitrate-slider" min="0" max="3" step="1" value="1" aria-label="MP3 bitrate" aria-valuetext="192 kbps">
+                </div>
+                <div class="bitrate-stops" role="group" aria-label="Select MP3 bitrate">
+                  <button type="button" class="bitrate-stop" data-bitrate="128" aria-pressed="false">128</button>
+                  <button type="button" class="bitrate-stop" data-bitrate="192" aria-pressed="true">192</button>
+                  <button type="button" class="bitrate-stop" data-bitrate="256" aria-pressed="false">256</button>
+                  <button type="button" class="bitrate-stop" data-bitrate="320" aria-pressed="false">320</button>
+                </div>
+                <!-- Retain the existing name="quality" contract used by job submission. -->
+                <input type="radio" name="quality" value="128" hidden>
+                <input type="radio" name="quality" value="192" checked hidden>
+                <input type="radio" name="quality" value="256" hidden>
+                <input type="radio" name="quality" value="320" hidden>
               </div>
-              <p class="note" id="urlhelp">Higher bitrates make larger files, but cannot improve the source audio.</p>
-              <label class="meta-option" for="metadata"><input id="metadata" type="checkbox" checked><span><b>AUTO-TAG MUSIC + COVER ART</b><small>Embed song, artist, album and original year when confidently identified. Official artwork preferred; YouTube thumbnail fallback.</small></span></label>
+              <label class="meta-option" for="metadata"><input id="metadata" type="checkbox" checked><span><b>AUTO-TAG MUSIC + COVER ART</b><small id="metadata-help">Embed song, artist, album and original year when confidently identified. Official artwork preferred; YouTube thumbnail fallback.</small></span></label>
             </div>
             <button type="submit" class="submit" id="go"><span id="gotext">BUILD MY MP3 ZIP</span><span class="arr" aria-hidden="true">↗</span></button>
           </form>
@@ -181,6 +223,7 @@
             <div class="resultfoot"><span id="percent">0%</span><button type="button" class="cancel" id="cancel">CANCEL JOB</button></div>
             <a id="download" class="download" href="#" hidden><span id="download-text">↓ DOWNLOAD YOUR MP3 ZIP</span><span aria-hidden="true">↗</span></a>
             <details id="skipped" hidden><summary id="skiptitle">Skipped tracks</summary><ul id="skiplist"></ul></details>
+            <details id="missing-artwork" hidden><summary id="missing-artwork-title">Missing artwork</summary><ul id="missing-artwork-list"></ul></details>
           </div>
           <div class="error" id="error" role="alert" hidden></div>
           <div class="footnote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg> NO ACCOUNT REQUIRED · TEMPORARY FILES AUTO-DELETE</div>
@@ -209,46 +252,100 @@
       const API_ROOT = LOCAL ? "" : String(window.YUBSUB_API_BASE_URL || "").trim().replace(/\/+$/, "");
       const NEEDS_API = !LOCAL && !API_ROOT;
       const apiUrl = path => API_ROOT + path;
-      let jobId = null, pollTimer = null, busy = false, retries = 0, jobMode = "playlist", jobFormat = "mp3";
+      let jobId = null, pollTimer = null, busy = false, retries = 0, jobMode = "playlist", jobFormat = "mp3", jobSource = "youtube";
+      let spotifyAvailable = false;
+      let spotifySelections = Object.create(null);
+      let spotifyPreviewLink = "", spotifyPreviewData = null, spotifyPreviewPromise = null, previewingSpotify = false;
+      const sourceRadios = Array.from(document.querySelectorAll('input[name="source"]'));
+      const selectedSource = () => document.querySelector('input[name="source"]:checked')?.value || "youtube";
       const modeRadios = Array.from(document.querySelectorAll('input[name="mode"]'));
       const formatRadios = Array.from(document.querySelectorAll('input[name="format"]'));
+      const formatPill = el("format-pill-group");
+      const syncFormatPill = () => {
+        const active = formatRadios.findIndex(input => input.checked);
+        formatPill.style.setProperty("--format-position", String(Math.max(0,active)*100)+"%");
+      };
       const selectedMode = () => document.querySelector('input[name="mode"]:checked')?.value || "playlist";
       const selectedFormat = () => document.querySelector('input[name="format"]:checked')?.value || "mp3";
+      const BITRATE_VALUES = [128,192,256,320];
+      const bitrateSlider = el("bitrate-slider");
+      const bitrateStops = Array.from(document.querySelectorAll(".bitrate-stop"));
+      const qualityRadios = Array.from(document.querySelectorAll('input[name="quality"]'));
+      const setBitrateIndex = index => {
+        const i = Math.max(0,Math.min(BITRATE_VALUES.length-1,Math.round(Number(index)||0)));
+        const quality = String(BITRATE_VALUES[i]);
+        bitrateSlider.value = String(i);
+        bitrateSlider.style.setProperty("--bitrate-progress",(i/(BITRATE_VALUES.length-1)*100)+"%");
+        bitrateSlider.setAttribute("aria-valuetext",quality+" kbps");
+        const radio = qualityRadios.find(r => r.value===quality);
+        if(radio)radio.checked=true;
+        bitrateStops.forEach(button => button.setAttribute("aria-pressed",String(button.dataset.bitrate===quality)));
+      };
+      bitrateSlider.addEventListener("input",()=>setBitrateIndex(bitrateSlider.value));
+      bitrateStops.forEach((button,index)=>button.addEventListener("click",()=>setBitrateIndex(index)));
+      const initialQualityIndex = qualityRadios.findIndex(r=>r.checked);
+      setBitrateIndex(initialQualityIndex < 0 ? 1 : initialQualityIndex);
       const updateModeUI = () => {
+        const spotify = selectedSource() === "spotify";
+        el("mode-controls").hidden=spotify;
+        el("album-option").hidden = !spotify;
+        if(!spotify && selectedMode()==="album") modeRadios[0].checked=true;
         const one = selectedMode() === "single";
         const fmt = selectedFormat().toUpperCase();
-        el("linklabel").textContent = one ? "PASTE VIDEO LINK" : "PASTE PLAYLIST LINK";
-        el("url").placeholder = one ? "https://youtube.com/watch?v=..." : "https://youtube.com/playlist?list=...";
-        el("modehint").textContent = one
-          ? "Download one video directly as a " + fmt + " file."
-          : "Download multiple videos as " + fmt + " files inside one ZIP archive.";
+        syncFormatPill();
+        el("single-mode-title").textContent=spotify?"SINGLE TRACK":"SINGLE VIDEO";
+        el("url-source-help").textContent="Spotify or YouTube";
+        el("linklabel").textContent="PASTE A LINK";
+        el("url").placeholder="Paste a Spotify or YouTube link";
         el("playlist-format-hint").textContent=fmt+" ZIP ARCHIVE";
         el("single-format-hint").textContent="ONE "+fmt+" FILE";
-        el("formathint").textContent = fmt==="WAV"
-          ? "WAV exports uncompressed 16-bit PCM, retaining source sample rate. Files are large and cannot restore quality lost by YouTube compression."
-          : fmt==="FLAC"
-          ? "FLAC files are larger. YouTube audio is compressed; converting to FLAC cannot restore lost detail."
-          : "MP3 is best for everyday listening and sharing.";
         el("quality-section").hidden = fmt!=="MP3";
-        if (!busy) el("gotext").textContent = one ? "DOWNLOAD MY " + fmt : "BUILD MY " + fmt + " ZIP";
+        // Spotify metadata is automatic; don't show a toggle that cannot
+        // disable tagging for this source.
+        if(spotify)el("metadata").checked=true;
+        el("metadata").disabled=spotify;
+        el("metadata-help").textContent=spotify
+          ? "Automatic Spotify artist, album and cover artwork tagging."
+          : "Embed song, artist, album and original year when confidently identified.";
+        if (!busy) el("gotext").textContent = spotify && !spotifyAvailable
+          ? "SPOTIFY UNAVAILABLE"
+          : spotify && one ? "DOWNLOAD SONG · "+fmt
+          : one ? "DOWNLOAD MY " + fmt : "BUILD MY " + fmt + " ZIP";
+        if(!busy)el("go").disabled=NEEDS_API||(spotify&&!spotifyAvailable);
       };
-      [...modeRadios,...formatRadios].forEach(input => input.addEventListener("change", () => { updateModeUI(); clearError(); }));
+      [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.addEventListener("change", () => { el("spotify-preview").hidden=true; spotifySelections=Object.create(null); updateModeUI(); clearError(); }));
       const safeStore = (value) => { try { if(value) sessionStorage.setItem(JOB_KEY,value); else sessionStorage.removeItem(JOB_KEY); } catch {} };
       const savedJob = () => { try { return sessionStorage.getItem(JOB_KEY); } catch { return null; } };
       const error = message => { el("error").textContent = message; el("error").hidden = false; };
       const clearError = () => { el("error").hidden = true; el("error").textContent = ""; };
       const meter = value => { const n = Math.max(0,Math.min(100,Math.round(value))); el("fill").style.width = n + "%"; el("percent").textContent = n + "%"; el("progress").setAttribute("aria-valuenow",String(n)); };
-      const end = () => { busy=false; el("go").disabled=false; [...modeRadios,...formatRadios].forEach(input => input.disabled=false); updateModeUI(); el("cancel").hidden=true; };
-      const startUI = () => { jobMode=selectedMode(); jobFormat=selectedFormat(); busy=true; [...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
+      const end = () => { busy=false; el("go").disabled=false; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=false); updateModeUI(); el("cancel").hidden=true; };
+      const startUI = () => { el("missing-artwork").hidden=true; el("missing-artwork-list").replaceChildren(); jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobSource==="spotify"?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
       async function api(path, options) { const r=await fetch(apiUrl(path),{cache:"no-store",...options}); const data=await r.json().catch(()=>({})); if(!r.ok) throw Error(data.error||("Server returned "+r.status)); return data; }
       function skipped(items) { const list=el("skiplist"); list.replaceChildren(); if(!items||!items.length){el("skipped").hidden=true;return;} for(const message of items){const li=document.createElement("li");li.textContent=message;list.append(li);} el("skiptitle").textContent=items.length+" skipped track(s)"; el("skipped").hidden=false; }
+      function missingArtwork(items) {
+        const list = el("missing-artwork-list");
+        list.replaceChildren();
+        for (const item of (Array.isArray(items) ? items : [])) {
+          const li = document.createElement("li");
+          li.textContent = (item.title||"Unknown track")+": "+(item.reason||"No verified cover available");
+          list.append(li);
+        }
+        el("missing-artwork-title").textContent = list.childElementCount+" song(s) without verified cover art";
+        el("missing-artwork").hidden = list.childElementCount===0;
+      }
       function next() { clearTimeout(pollTimer); pollTimer=setTimeout(poll,1300); }
       async function poll() {
         if(!jobId)return;
         try {
           const s=await api("/api/jobs/"+encodeURIComponent(jobId));
           retries=0;
-          if(s.mode==="single"||s.mode==="playlist") {
+          if(s.source==="youtube"||s.source==="spotify"){
+            jobSource=s.source;
+            const sourceRadio=sourceRadios.find(input=>input.value===jobSource);
+            if(sourceRadio && !sourceRadio.checked){sourceRadio.checked=true;updateModeUI();}
+          }
+          if(["single","playlist","album"].includes(s.mode)) {
             jobMode=s.mode;
             const radio=modeRadios.find(input=>input.value===jobMode);
             if(radio && !radio.checked){radio.checked=true;updateModeUI();}
@@ -268,7 +365,11 @@
             const fmt=jobFormat.toUpperCase();
             el("stage").textContent=jobMode==="single"?"Your "+fmt+" is ready":"Your "+fmt+" ZIP is ready";
             el("download-text").textContent=jobMode==="single"?"↓ DOWNLOAD YOUR "+fmt:"↓ DOWNLOAD YOUR "+fmt+" ZIP";
-            el("current").textContent=s.succeeded+" "+fmt+(s.succeeded===1?"":" files")+" converted"+(s.metadata?" · "+s.tagged_count+" tagged · "+s.official_art_count+" album covers"+(s.thumbnail_art_count?" · "+s.thumbnail_art_count+" thumbnails":""):"")+(s.title?" · "+s.title:"");
+            const spotifyCovers=jobSource==="spotify";
+            if(spotifyCovers) missingArtwork(s.missing_artwork);
+            el("current").textContent=s.succeeded+" "+fmt+(s.succeeded===1?"":" files")+" converted"+(s.metadata?(spotifyCovers
+              ?" · "+s.art_embedded_count+" covers embedded · "+s.art_unavailable_count+" unavailable"
+              :" · "+s.tagged_count+" tagged · "+s.official_art_count+" album covers"+(s.thumbnail_art_count?" · "+s.thumbnail_art_count+" thumbnails":"")):"")+(s.title?" · "+s.title:"");
             meter(100);
             el("download").href=apiUrl("/api/jobs/"+encodeURIComponent(jobId)+"/download");
             el("download").hidden=false;el("system").textContent="COMPLETE";safeStore(null);end();return;
@@ -426,13 +527,98 @@
         }
       });
       el("form").addEventListener("submit",async event=>{
-        event.preventDefault();if(busy)return;
+        event.preventDefault();if(busy||previewingSpotify)return;
+        const link=el("url").value.trim();
+        clearError();
         clearTimeout(pollTimer);jobId=null;retries=0;startUI();
         const checked=document.querySelector('input[name="quality"]:checked');
         try{
-          const job=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:jobMode,format:jobFormat,url:el("url").value.trim(),quality:checked?checked.value:"192",metadata:el("metadata").checked})});
+          const job=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source:jobSource,mode:jobMode,format:jobFormat,url:link,quality:checked?checked.value:"192",metadata:jobSource==="spotify"||el("metadata").checked})});
           jobId=job.id;safeStore(jobId);await poll();
         }catch(e){error(e.message);el("system").textContent="READY TO RUN";end();}
+      });
+      el("url").addEventListener("input",()=>{
+        if(busy)return;
+        spotifySelections=Object.create(null);spotifyPreviewLink="";spotifyPreviewData=null;spotifyPreviewPromise=null;
+        const link=el("url").value.trim();
+        try {
+          const u=new URL(link);
+          const spotify=u.protocol==="https:"&&u.hostname==="open.spotify.com";
+          const youtube=["youtube.com","www.youtube.com","m.youtube.com","music.youtube.com","youtu.be","www.youtu.be"].includes(u.hostname);
+          if(!spotify&&!youtube)return;
+          const source=spotify?"spotify":"youtube";
+          const radio=sourceRadios.find(input=>input.value===source);
+          if(radio && !radio.checked)radio.checked=true;
+          if(spotify){
+            const segments=u.pathname.split("/").filter(Boolean);
+            const kind=segments.find(part=>["track","playlist","album"].includes(part));
+            const target=kind==="track"?"single":kind;
+            const mode=modeRadios.find(input=>input.value===target);
+            if(mode)mode.checked=true;
+          } else {
+            const target=u.searchParams.has("list")&&u.pathname.includes("playlist")?"playlist":"single";
+            const mode=modeRadios.find(input=>input.value===target);
+            if(mode)mode.checked=true;
+          }
+          el("spotify-preview").hidden=true;
+          updateModeUI();
+        }catch{}
+      });
+      // The Spotify source is optional; never advertise a download without it.
+      if(!NEEDS_API)api("/api/sources").then(info=>{
+        spotifyAvailable=Boolean(info.spotify);
+        updateModeUI();
+      }).catch(()=>{spotifyAvailable=false;updateModeUI();});
+      // Preview matching results once per pasted URL. Reuse the pending call
+      // when blur and the Download button happen together.
+      function renderSpotifyPreview(preview){
+        // Informational only. No confirmation dialogs, candidate selection,
+        // or other hurdles between pasting and downloading.
+        el("spotify-preview-title").textContent=preview.title||"SPOTIFY SONG";
+        el("spotify-preview-count").textContent=preview.tracks.length+" TRACKS";
+        const list=el("spotify-preview-tracks");
+        list.replaceChildren();
+        preview.tracks.slice(0,12).forEach((track,index)=>{
+          const item=document.createElement("li");
+          item.textContent=String(index+1).padStart(2,"0")+"  "+track.title
+            +(track.artist?" — "+track.artist:"")
+            +(track.album?" · "+track.album:"");
+          list.append(item);
+        });
+        if(preview.tracks.length>12){
+          const more=document.createElement("li");
+          more.textContent="+"+(preview.tracks.length-12)+" more tracks";
+          list.append(more);
+        }
+        el("spotify-preview").hidden=false;
+      }
+      async function loadSpotifyPreview(link){
+        if(spotifyPreviewLink===link && spotifyPreviewData)return spotifyPreviewData;
+        if(spotifyPreviewLink===link && spotifyPreviewPromise)return spotifyPreviewPromise;
+        spotifyPreviewLink=link;
+        spotifyPreviewData=null;
+        spotifyPreviewPromise=api("/api/spotify/preview",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({url:link,include_matches:false})
+        }).then(preview=>{
+          if(el("url").value.trim()!==link)return null;
+          spotifyPreviewData=preview;
+          renderSpotifyPreview(preview);
+          return preview;
+        }).catch(e=>{
+          if(spotifyPreviewLink===link){
+            spotifyPreviewLink="";spotifyPreviewData=null;
+          }
+          throw e;
+        }).finally(()=>{spotifyPreviewPromise=null;});
+        return spotifyPreviewPromise;
+      }
+      el("url").addEventListener("blur",async()=>{
+        if(busy||selectedSource()!=="spotify"||!spotifyAvailable)return;
+        const link=el("url").value.trim();
+        if(!link.startsWith("https://open.spotify.com/"))return;
+        try{await loadSpotifyPreview(link);}
+        catch(e){if(!busy)error("Spotify link: "+e.message);}
       });
       el("cancel").addEventListener("click",async()=>{
         if(!jobId||!busy)return;el("cancel").disabled=true;

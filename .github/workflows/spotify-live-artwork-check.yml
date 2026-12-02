@@ -1,0 +1,97 @@
+name: Spotify live artwork metadata diagnostic (no audio downloads)
+
+on:
+  push:
+    branches:
+      - fix/spotify-track-artwork-windows-console-v062
+    paths:
+      - .github/workflows/spotify-live-artwork-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install source dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Test public Spotify track and playlist album art without downloading audio
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import tempfile
+          import wave
+          from pathlib import Path
+          from concurrent.futures import ThreadPoolExecutor
+          from urllib.parse import urlsplit
+
+          from spotify_online_provider import YoutubeMatchProvider
+          from music_metadata import _spotify_art, tag_audio
+
+          provider = YoutubeMatchProvider()
+          urls = [
+              "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+              "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b",
+          ]
+          results = []
+
+          def test_one(url):
+              ident = url.rsplit("/", 1)[-1]
+              try:
+                  row = provider.metadata(url, 1)["tracks"][0]
+                  row = provider.resolve_track(row)
+                  image, source = _spotify_art(row, row)
+                  return {"track_id": ident, "album": bool(row.get("album")),
+                          "cover_url_host": urlsplit(row.get("thumbnail") or "").hostname,
+                          "image_valid": bool(image), "source": source}
+              except Exception as exc:
+                  return {"track_id": ident, "error": type(exc).__name__ + ": " + str(exc)[:150]}
+
+          with ThreadPoolExecutor(max_workers=2) as pool:
+              results.extend(pool.map(test_one, urls))
+
+          playlist = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+          try:
+              data = provider.metadata(playlist, 8)
+              tracks = data["tracks"][:8]
+              with ThreadPoolExecutor(max_workers=4) as pool:
+                  resolved = list(pool.map(provider.resolve_track, tracks))
+              embedded = 0
+              missing = []
+              with tempfile.TemporaryDirectory() as folder:
+                  for i, row in enumerate(resolved):
+                      # Use original generated silence to test metadata/artwork
+                      # embedding; do not acquire or reproduce Spotify audio.
+                      audio = Path(folder) / f"artwork-{i}.wav"
+                      with wave.open(str(audio), "wb") as wav:
+                          wav.setnchannels(1)
+                          wav.setsampwidth(2)
+                          wav.setframerate(8000)
+                          wav.writeframes(bytes(2000))
+                      output = tag_audio(audio, "wav", row, row)
+                      if output["art_embedded"]:
+                          embedded += 1
+                      else:
+                          missing.append({"title": row.get("title"),
+                                          "reason": output["art_reason"]})
+              results.append({
+                  "playlist_tracks_sampled": len(resolved),
+                  "individual_cover_urls": sum(bool(t.get("thumbnail")) for t in resolved),
+                  "individual_album_names": sum(bool(t.get("album")) for t in resolved),
+                  "real_cover_images_embedded_and_verified": embedded,
+                  "missing_images": missing,
+              })
+          except Exception as exc:
+              results.append({"playlist_sample_error": type(exc).__name__ + ": " + str(exc)[:150]})
+
+          print("Live public metadata diagnostic only — no audio downloads")
+          print(json.dumps(results, indent=2))
+          PY

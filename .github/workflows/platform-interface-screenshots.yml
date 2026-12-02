@@ -1,0 +1,134 @@
+name: Capture YUBSUB v0.6.2 interface by host OS
+
+# Screenshots from real Playwright browsers running on Windows, macOS,
+# and Ubuntu Linux (the closest available CI proxy for ChromeOS Crostini).
+# No releases, deployments, signed update channels, or repository writes.
+on:
+  push:
+    branches:
+      - fix/spotify-track-artwork-windows-console-v062
+    paths:
+      - .github/workflows/platform-interface-screenshots.yml
+
+permissions:
+  contents: read
+
+jobs:
+  screenshot:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: Windows
+          - os: macos-15-intel
+            platform: macOS
+          - os: ubuntu-24.04
+            platform: ChromeOS-Linux-Preview
+    runs-on: ${{ matrix.os }}
+    name: Interface screenshot / ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install application and browser dependencies
+        run: python -m pip install -r requirements.txt playwright
+      - name: Prepare Windows audio tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install ffmpeg deno -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Windows tools unavailable' }
+          $denoDir = 'C:\ProgramData\chocolatey\lib\deno'
+          if (!(Test-Path (Join-Path $denoDir 'deno.exe'))) { throw 'Deno missing' }
+          Add-Content -Path $env:GITHUB_PATH -Value $denoDir
+      - name: Prepare macOS audio tools
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew install ffmpeg deno
+      - name: Prepare Linux audio tools and browser dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y ffmpeg
+          curl -fsSL https://deno.land/install.sh | sh
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+          python -m playwright install --with-deps chromium
+      - name: Install Chromium on macOS
+        if: runner.os == 'macOS'
+        run: python -m playwright install chromium
+      - name: Capture actual running YUBSUB interface
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import sys
+          import time
+          from pathlib import Path
+          from urllib.request import urlopen
+
+          from playwright.sync_api import sync_playwright
+
+          platform = os.environ['RUNNER_OS']
+          output = Path('screenshots') / f'YUBSUB-v0.6.2-{platform}.png'
+          output.parent.mkdir(exist_ok=True)
+          argv = [sys.executable, '-c',
+                  "from app import app; app.run(host='127.0.0.1', port=57693, use_reloader=False)"]
+          flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if platform == 'Windows' else 0
+          server = subprocess.Popen(argv, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, creationflags=flags)
+          try:
+              for _ in range(90):
+                  if server.poll() is not None:
+                      raise RuntimeError('YUBSUB server exited before rendering')
+                  try:
+                      with urlopen('http://127.0.0.1:57693/api/health', timeout=2) as response:
+                          if response.status == 200:
+                              break
+                  except OSError:
+                      time.sleep(.4)
+              else:
+                  raise TimeoutError('YUBSUB server did not become available')
+              with sync_playwright() as p:
+                  browser = (p.chromium.launch(channel='msedge', headless=True)
+                             if platform == 'Windows'
+                             else p.chromium.launch(headless=True))
+                  try:
+                      page = browser.new_page(viewport={'width': 1440, 'height': 1000},
+                                             device_scale_factor=1, color_scheme='dark')
+                      page.goto('http://127.0.0.1:57693/', wait_until='networkidle',
+                                timeout=45000)
+                      page.locator('#format-pill-group').wait_for(state='visible')
+                      assert page.locator('.format-selection-pill').count() == 1
+                      assert page.locator('#bitrate-slider').count() == 1
+                      assert 'v0.6.2 BETA' in page.locator('body').inner_text()
+                      assert page.locator('input[name="format"][value="mp3"]').is_checked()
+                      for choice in ('flac', 'wav', 'mp3'):
+                          page.locator('input[name="format"][value="' + choice + '"] + span').click()
+                          assert page.locator('input[name="format"][value="' + choice + '"]').is_checked()
+                      assert page.locator('#quality-section').is_visible()
+                      # Use exactly the 192 kbps startup position for all screenshots.
+                      page.locator('[data-bitrate="192"]').click()
+                      page.screenshot(path=str(output), full_page=True,
+                                      animations='disabled')
+                      print('SCREENSHOT',output,'bytes',output.stat().st_size,
+                            'system',page.locator('#system').inner_text())
+                      if output.stat().st_size < 20000:
+                          raise AssertionError('Image unexpectedly small')
+                  finally:
+                      browser.close()
+          finally:
+              server.terminate()
+              server.wait(timeout=15)
+          PY
+      - name: Upload platform screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: YUBSUB-Interface-${{ matrix.platform }}
+          path: screenshots/*.png
+          retention-days: 30
+          if-no-files-found: error

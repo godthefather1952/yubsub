@@ -19,6 +19,7 @@ def configure_runtime():
     os.environ.setdefault("MAX_TRACKS", "200")
     os.environ.setdefault("MAX_ARCHIVE_MB", "1200")
     os.environ.setdefault("MAX_ACTIVE_JOBS", "1")
+
     return resources
 
 
@@ -53,6 +54,16 @@ def smoke_test():
     page = client.get("/")
     status = client.get("/api/health")
     assert page.status_code == 200 and b"YUBSUB" in page.data
+    # The macOS .app must contain the exact current shared interface, rather
+    # than passing with an older HTML file from a stale PyInstaller bundle.
+    bundled_ui = (Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+                  / "static" / "index.html").read_bytes()
+    assert page.data == bundled_ui, "macOS Flask page differs from bundled UI"
+    for marker in (b'id="format-pill-group"', b'class="format-selection-pill"',
+                   b'id="bitrate-slider"', b'data-bitrate="320"',
+                   b'v0.6.2 BETA'):
+        assert marker in bundled_ui, f"macOS UI missing {marker!r}"
+    assert b'id="bitrate-value"' not in bundled_ui
     assert status.status_code == 200 and status.json["ok"] is True
     assert client.get("/static/config.js").status_code == 200, "missing local static assets"
     print(json.dumps({"ok": True, "health": status.json, "tools": tools}, indent=2))
