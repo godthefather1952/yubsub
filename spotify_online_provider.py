@@ -8,7 +8,6 @@ Downloading is permitted only for audio the user is authorized to save.
 import json
 import os
 import re
-from concurrent.futures import ThreadPoolExecutor, wait
 from threading import Lock
 from html.parser import HTMLParser
 from pathlib import Path
@@ -288,6 +287,18 @@ def _enrich_playlist_track(track):
     if details.get("title") and similar(base_title(details["title"]),
                                          base_title(track["title"])) < .85:
         return track
+    if not details.get("thumbnail"):
+        # Public Spotify oEmbed may expose a cover even when the embed entity
+        # omits image data. Request it for this exact track ID, not the playlist.
+        try:
+            fallback = _oembed(url)["tracks"][0]
+            title = normalize(base_title(track["title"]))
+            oembed_title = normalize(base_title(fallback["title"]))
+            if (title and (title in oembed_title or oembed_title in title)
+                    and fallback.get("thumbnail")):
+                details["thumbnail"] = fallback["thumbnail"]
+        except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError):
+            pass
     result = dict(track)
     for key in ("album", "thumbnail", "release_date", "track_number", "isrc"):
         if details.get(key):
@@ -320,6 +331,14 @@ class YoutubeMatchProvider:
                 self._track_metadata_cache[track_id] = dict(enriched)
         return enriched
 
+    def resolve_track(self, track):
+        """Resolve one Spotify ID's album details; failures never abort audio.
+
+        The download worker prefetches these with four bounded workers and
+        waits for every item as it is downloaded, without a global deadline.
+        """
+        return self._cached_playlist_track(track)
+
     def metadata(self, link, max_tracks):
         from spotify_source import spotify_url
         parsed = spotify_url(link)
@@ -334,28 +353,9 @@ class YoutubeMatchProvider:
         try:
             entity = parse_embed(_read_https(embed, "/embed/").decode("utf-8", "replace"))
             result = parse_entity(entity, canonical, mode, max_tracks)
-            if mode == "playlist":
-                # Fetch each unique Spotify track at most once per playlist,
-                # with a bounded four-worker pool and an overall time budget.
-                # Slower/missing metadata must never block all song downloads.
-                tracks = result["tracks"]
-                unique = {item["url"]: item for item in tracks}
-                pool = ThreadPoolExecutor(max_workers=4)
-                try:
-                    futures = {url: pool.submit(self._cached_playlist_track, item)
-                               for url, item in unique.items()}
-                    done, _ = wait(futures.values(), timeout=48)
-                    resolved = {}
-                    for url, future in futures.items():
-                        if future in done:
-                            try:
-                                resolved[url] = future.result()
-                            except (ValueError, OSError, TypeError, KeyError):
-                                pass
-                    result["tracks"] = [dict(resolved.get(item["url"], item))
-                                        for item in tracks]
-                finally:
-                    pool.shutdown(wait=False, cancel_futures=True)
+            # Keep playlist previews fast: individual album lookups happen
+            # during the download worker, rather than waiting 48 seconds and
+            # silently skipping later tracks in a long playlist.
             return result
         except (ValueError, OSError, json.JSONDecodeError):
             # Public oEmbed is an official fallback for individual tracks.
