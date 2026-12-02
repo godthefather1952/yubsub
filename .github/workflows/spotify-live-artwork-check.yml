@@ -55,7 +55,7 @@ jobs:
           with ThreadPoolExecutor(max_workers=2) as pool:
               results.extend(pool.map(test_one, urls))
 
-          playlist = "https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2t"
+          playlist = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
           try:
               data = provider.metadata(playlist, 8)
               tracks = data["tracks"][:8]
