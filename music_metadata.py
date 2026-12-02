@@ -204,6 +204,14 @@ def _musicbrainz_match(title, artist):
             for r in releases
             if re.fullmatch(r"[0-9a-fA-F-]{36}", str(r.get("id", "")))
         ][:30],
+        release_group_info=[
+            {"id": r["release-group"]["id"],
+             "title": _text(r["release-group"].get("title") or r.get("title"))}
+            for r in releases
+            if isinstance(r.get("release-group"), dict)
+            and re.fullmatch(r"[0-9a-fA-F-]{36}",
+                             str(r["release-group"].get("id", "")))
+        ][:30],
     )
 
 
@@ -230,6 +238,22 @@ def _image_type(data):
 def _cover_art(release_ids):
     for release_id in release_ids:
         url = "https://coverartarchive.org/release/{}/front-250".format(release_id)
+        try:
+            data = _fetch(url, "artwork", MAX_IMAGE_BYTES)
+            result = _image_type(data) if data else None
+            if result:
+                return result, "coverartarchive"
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+            continue
+    return None, None
+
+
+def _cover_art_group(release_group_ids):
+    """Use only release groups matched to the verified recording/album."""
+    for group_id in dict.fromkeys(release_group_ids):
+        if not re.fullmatch(r"[0-9a-fA-F-]{36}", str(group_id)):
+            continue
+        url = "https://coverartarchive.org/release-group/{}/front-250".format(group_id)
         try:
             data = _fetch(url, "artwork", MAX_IMAGE_BYTES)
             result = _image_type(data) if data else None
@@ -318,6 +342,18 @@ def _select_art(entry, detail, matched, is_spotify, tags_data=None):
                 release_ids = matched.get("release_ids", [])
             if release_ids:
                 image, source = _cover_art(release_ids[:3])
+                if image:
+                    return image, source
+            # A recording can have correct album metadata but its particular
+            # edition lacks artwork. The matching MusicBrainz release group
+            # offers a canonical cover without guessing from YouTube imagery.
+            group_ids = [
+                group["id"] for group in matched.get("release_group_info", [])
+                if _normalized(group.get("title")) == (
+                    album or _normalized(matched.get("album")))
+            ]
+            if group_ids:
+                image, source = _cover_art_group(group_ids[:3])
                 if image:
                     return image, source
         return None, None
