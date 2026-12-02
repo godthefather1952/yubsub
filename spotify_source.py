@@ -274,8 +274,9 @@ def run_spotify_job(job, provider_factory=None):
                 selected = select_match(ranked)
                 if selected is None:
                     raise ValueError("No compatible recording found: " + ranked["reason"])
-                backend.update(job, current="Matched " + name + " (" +
-                               str(selected["score"]) + "/100)")
+                # The match score is internal ranking data, not download
+                # progress. Keep the live status as the song title only.
+                backend.update(job, current=name)
                 provider.fetch_candidate(selected["id"], source, job["stop"])
                 backend.check_cancel(job)
                 if not source.is_file() or source.stat().st_size == 0:
