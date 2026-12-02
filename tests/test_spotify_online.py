@@ -203,7 +203,9 @@ def test_playlist_tracks_get_distinct_real_album_art_not_playlist_picture(monkey
             return embed(individual[url.rsplit("/", 1)[-1]])
         raise AssertionError("Unexpected Spotify request: " + url)
     monkeypatch.setattr(online, "_read_https", fetch)
-    result = online.YoutubeMatchProvider().metadata(PLAYLIST, 10)
+    provider = online.YoutubeMatchProvider()
+    result = provider.metadata(PLAYLIST, 10)
+    result["tracks"] = [provider.resolve_track(item) for item in result["tracks"]]
     assert len(result["tracks"]) == 2
     assert [t["album"] for t in result["tracks"]] == [
         "Whenever You Need Somebody", "After Hours"]
@@ -223,6 +225,8 @@ def test_playlist_art_is_never_fallback_when_individual_track_unavailable(monkey
             return embed(entry)
         raise ValueError("Track info unavailable")
     monkeypatch.setattr(online, "_read_https", fetch)
-    output = online.YoutubeMatchProvider().metadata(PLAYLIST, 10)
+    provider = online.YoutubeMatchProvider()
+    output = provider.metadata(PLAYLIST, 10)
+    output["tracks"] = [provider.resolve_track(item) for item in output["tracks"]]
     assert output["tracks"][0]["thumbnail"] == ""
     assert output["tracks"][0]["album"] == ""
