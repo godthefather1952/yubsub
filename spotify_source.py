@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -238,6 +239,7 @@ def run_spotify_job(job, provider_factory=None):
     import app as backend
 
     folder = Path(job["directory"])
+    metadata_pool = None
     try:
         if provider_factory is None:
             provider = get_provider()
@@ -259,6 +261,15 @@ def run_spotify_job(job, provider_factory=None):
         choices = job.get("match_overrides", {})
         title = backend.safe_name(result["title"], "Spotify collection")
         backend.update(job, status="downloading", title=title, total=len(entries))
+        # Fetch one album/cover per unique Spotify track in parallel while
+        # downloading. All futures are eventually consumed; unlike the old
+        # 48-second global timeout, song #100 is never silently left unresolved.
+        resolver = getattr(provider, "resolve_track", None)
+        track_futures = {}
+        if callable(resolver) and job["mode"] in ("playlist", "album"):
+            metadata_pool = ThreadPoolExecutor(max_workers=4)
+            track_futures = {row["url"]: metadata_pool.submit(resolver, row)
+                             for row in {row["url"]: row for row in entries}.values()}
         ready = []
         total_size = 0
         for index, track in enumerate(entries, 1):
@@ -269,6 +280,21 @@ def run_spotify_job(job, provider_factory=None):
             source = folder / (label + ".source")
             output = folder / (label + "." + audio_format)
             try:
+                future = track_futures.get(track["url"])
+                if future is not None:
+                    try:
+                        track = future.result()
+                        if not isinstance(track, dict):
+                            raise ValueError("Invalid Spotify track metadata")
+                    except Exception as exc:
+                        # A metadata outage must not block the audio recording.
+                        backend.app.logger.warning(
+                            "Track album lookup failed; retaining playlist data: %s", exc)
+                        track = entries[index - 1]
+                    backend.check_cancel(job)
+                    name = backend.safe_name(track["title"], "Track " + str(index))
+                    label = name if job["mode"] == "single" else f"{index:03d} - {name}"
+                    backend.update(job, current=name)
                 ranked = match_track(provider, track)
                 backend.check_cancel(job)
                 selected = select_match(ranked)
@@ -291,10 +317,12 @@ def run_spotify_job(job, provider_factory=None):
                     with backend.LOCK:
                         job["failed"].append(label + ": archive size limit reached")
                     break
+                art_report = {"title": name, "embedded": False,
+                              "source": None, "reason": ""}
                 if job.get("metadata", True):
                     try:
-                        # Spotify is the tag authority; never use the matched
-                        # YouTube video's uploader/thumbnail as the album data.
+                        # Spotify is the authority; never use a YouTube
+                        # thumbnail or the playlist cover as album artwork.
                         details = {
                             "title": track["title"],
                             "artist": track["artist"] or selected.get("artist", ""),
@@ -304,11 +332,24 @@ def run_spotify_job(job, provider_factory=None):
                             "metadata_source": track.get("metadata_source") or "spotify-embed",
                         }
                         tagged = backend.tag_audio(output, audio_format, details, details)
+                        if not isinstance(tagged, dict):
+                            tagged = {}
+                        art_report["embedded"] = tagged.get("art_embedded") is True
+                        art_report["source"] = tagged.get("art_source")
+                        if not art_report["embedded"]:
+                            art_report["reason"] = tagged.get("art_reason") or (
+                                "Cover not verified in output audio" if art_report["source"]
+                                else "No verified Spotify or MusicBrainz cover available")
                         with backend.LOCK:
                             job.setdefault("tagged", []).append(tagged)
                     except Exception as exc:
+                        art_report["reason"] = "Audio tagging failed: " + backend.readable_error(exc)[:130]
                         backend.app.logger.warning("Audio tagging failed: %s", exc)
+                else:
+                    art_report["reason"] = "Metadata tagging disabled"
                 ready.append(output)
+                with backend.LOCK:
+                    job.setdefault("artwork", []).append(art_report)
                 total_size += size
                 backend.update(job, succeeded=len(ready))
             except InterruptedError:
@@ -340,6 +381,12 @@ def run_spotify_job(job, provider_factory=None):
             if job["failed"]:
                 bundle.writestr("skipped-tracks.txt",
                                 "\n".join(job["failed"]) + "\n")
+            missing = [item for item in job.get("artwork", [])
+                       if not item["embedded"]]
+            if missing:
+                # Preserve per-song reasons after the ephemeral job expires.
+                bundle.writestr("missing-artwork.txt", "\n".join(
+                    item["title"] + ": " + item["reason"] for item in missing) + "\n")
         for path in ready:
             path.unlink(missing_ok=True)
         backend.update(job, status="complete", archive=str(archive),
@@ -350,5 +397,7 @@ def run_spotify_job(job, provider_factory=None):
         backend.update(job, status="error", current="", finished=time.time(),
                        error=backend.readable_error(exc))
     finally:
+        if metadata_pool is not None:
+            metadata_pool.shutdown(wait=False, cancel_futures=True)
         if job["status"] != "complete":
             shutil.rmtree(folder, ignore_errors=True)
