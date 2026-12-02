@@ -188,3 +188,69 @@ def test_spotify_job_always_forwards_album_and_art_without_user_choice(monkeypat
     assert received[0]["thumbnail"] == SPOTIFY_TAGS["thumbnail"]
     assert received[0]["release_date"] == "2023-06-16"
     assert received[0]["metadata_source"] == "spotify-embed"
+
+
+
+def test_spotify_playlist_progress_shows_song_title_without_match_score(monkeypatch, tmp_path):
+    """Matching confidence is internal; users see only the current song title."""
+    import threading
+    import app as backend
+
+    songs = [
+        ("4cOdK2wGLETKBW3PvgPWqT", "First Song", "Artist One"),
+        ("0VjIjW4GlUZAMYd2vXMi3b", "Second Song", "Artist Two"),
+    ]
+
+    class FakeSource:
+        def metadata(self, url, maximum):
+            return {"title": "Test Spotify playlist", "tracks": [
+                {"url": "https://open.spotify.com/track/" + ident,
+                 "title": title, "artist": artist, "album": "An Album",
+                 "thumbnail": "", "metadata_source": "spotify-embed"}
+                for ident, title, artist in songs
+            ]}
+
+        def fetch_candidate(self, candidate_id, destination, stopped):
+            Path(destination).write_bytes(b"test audio source")
+
+    monkeypatch.setattr(spotify.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(spotify, "match_track", lambda provider, track: {
+        "status": "auto",
+        "best": {"id": "yt:abcdefghijk", "score": 98},
+        "confidence": 98, "candidates": [],
+    })
+    monkeypatch.setattr(spotify, "transcode", lambda source, target, fmt, bitrate:
+                        Path(target).write_bytes(b"test converted audio"))
+
+    events = []
+    actual_update = backend.update
+
+    def capture_update(job, **changes):
+        if "current" in changes:
+            events.append(changes["current"])
+        return actual_update(job, **changes)
+
+    monkeypatch.setattr(backend, "update", capture_update)
+
+    folder = tmp_path / "playlist"
+    folder.mkdir()
+    job = {"directory": str(folder),
+           "url": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+           "mode": "playlist", "format": "mp3", "quality": "192",
+           "metadata": False, "stop": threading.Event(), "status": "queued",
+           "total": 0, "done": 0, "failed": [], "tagged": [], "current": "",
+           "succeeded": 0, "track_percent": 0, "archive": None, "error": None}
+    spotify.run_spotify_job(job, provider_factory=FakeSource)
+    assert job["status"] == "complete", job.get("error")
+    assert "First Song" in events and "Second Song" in events
+    assert not any(value.startswith("Matched ") or "(98/100)" in value
+                   for value in events)
+    assert job["succeeded"] == 2
+
+
+def test_spotify_download_button_does_not_say_matching():
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "static/index.html").read_text(encoding="utf-8")
+    assert 'jobSource==="spotify"?"DOWNLOADING…"' in html
+    assert 'MATCHING & DOWNLOADING…' not in html
+    assert html == (root / "index.html").read_text(encoding="utf-8")
