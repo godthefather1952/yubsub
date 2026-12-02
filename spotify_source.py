@@ -348,8 +348,11 @@ def run_spotify_job(job, provider_factory=None):
                 else:
                     art_report["reason"] = "Metadata tagging disabled"
                 ready.append(output)
-                with backend.LOCK:
-                    job.setdefault("artwork", []).append(art_report)
+                # An intentionally untagged export has no failed cover attempt.
+                # Record missing art only when artwork was actually requested.
+                if job.get("metadata", True):
+                    with backend.LOCK:
+                        job.setdefault("artwork", []).append(art_report)
                 total_size += size
                 backend.update(job, succeeded=len(ready))
             except InterruptedError:
