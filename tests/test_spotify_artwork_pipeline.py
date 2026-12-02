@@ -149,6 +149,8 @@ def test_100_song_mixed_album_playlist_has_verified_96_of_100_covers(
         tmp_path, monkeypatch):
     """Every track is attempted; no global metadata deadline drops late songs."""
     count = 100
+    # Desktop apps set MAX_TRACKS=200; CI's default server cap is lower.
+    monkeypatch.setattr(backend, "MAX_TRACKS", 200)
     visited = []
     spy = {"active": 0, "peak": 0}
     lock = threading.Lock()
