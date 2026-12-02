@@ -27,11 +27,14 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          import tempfile
+          import wave
+          from pathlib import Path
           from concurrent.futures import ThreadPoolExecutor
           from urllib.parse import urlsplit
 
           from spotify_online_provider import YoutubeMatchProvider
-          from music_metadata import _spotify_art
+          from music_metadata import _spotify_art, tag_audio
 
           provider = YoutubeMatchProvider()
           urls = [
@@ -61,10 +64,30 @@ jobs:
               tracks = data["tracks"][:8]
               with ThreadPoolExecutor(max_workers=4) as pool:
                   resolved = list(pool.map(provider.resolve_track, tracks))
+              embedded = 0
+              missing = []
+              with tempfile.TemporaryDirectory() as folder:
+                  for i, row in enumerate(resolved):
+                      # Use original generated silence to test metadata/artwork
+                      # embedding; do not acquire or reproduce Spotify audio.
+                      audio = Path(folder) / f"artwork-{i}.wav"
+                      with wave.open(str(audio), "wb") as wav:
+                          wav.setnchannels(1)
+                          wav.setsampwidth(2)
+                          wav.setframerate(8000)
+                          wav.writeframes(b"\\0\\0" * 1000)
+                      output = tag_audio(audio, "wav", row, row)
+                      if output["art_embedded"]:
+                          embedded += 1
+                      else:
+                          missing.append({"title": row.get("title"),
+                                          "reason": output["art_reason"]})
               results.append({
                   "playlist_tracks_sampled": len(resolved),
                   "individual_cover_urls": sum(bool(t.get("thumbnail")) for t in resolved),
                   "individual_album_names": sum(bool(t.get("album")) for t in resolved),
+                  "real_cover_images_embedded_and_verified": embedded,
+                  "missing_images": missing,
               })
           except Exception as exc:
               results.append({"playlist_sample_error": type(exc).__name__ + ": " + str(exc)[:150]})
