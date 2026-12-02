@@ -223,6 +223,7 @@
             <div class="resultfoot"><span id="percent">0%</span><button type="button" class="cancel" id="cancel">CANCEL JOB</button></div>
             <a id="download" class="download" href="#" hidden><span id="download-text">↓ DOWNLOAD YOUR MP3 ZIP</span><span aria-hidden="true">↗</span></a>
             <details id="skipped" hidden><summary id="skiptitle">Skipped tracks</summary><ul id="skiplist"></ul></details>
+            <details id="missing-artwork" hidden><summary id="missing-artwork-title">Missing artwork</summary><ul id="missing-artwork-list"></ul></details>
           </div>
           <div class="error" id="error" role="alert" hidden></div>
           <div class="footnote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg> NO ACCOUNT REQUIRED · TEMPORARY FILES AUTO-DELETE</div>
@@ -319,9 +320,20 @@
       const clearError = () => { el("error").hidden = true; el("error").textContent = ""; };
       const meter = value => { const n = Math.max(0,Math.min(100,Math.round(value))); el("fill").style.width = n + "%"; el("percent").textContent = n + "%"; el("progress").setAttribute("aria-valuenow",String(n)); };
       const end = () => { busy=false; el("go").disabled=false; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=false); updateModeUI(); el("cancel").hidden=true; };
-      const startUI = () => { jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobSource==="spotify"?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
+      const startUI = () => { el("missing-artwork").hidden=true; el("missing-artwork-list").replaceChildren(); jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobSource==="spotify"?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
       async function api(path, options) { const r=await fetch(apiUrl(path),{cache:"no-store",...options}); const data=await r.json().catch(()=>({})); if(!r.ok) throw Error(data.error||("Server returned "+r.status)); return data; }
       function skipped(items) { const list=el("skiplist"); list.replaceChildren(); if(!items||!items.length){el("skipped").hidden=true;return;} for(const message of items){const li=document.createElement("li");li.textContent=message;list.append(li);} el("skiptitle").textContent=items.length+" skipped track(s)"; el("skipped").hidden=false; }
+      function missingArtwork(items) {
+        const list = el("missing-artwork-list");
+        list.replaceChildren();
+        for (const item of (Array.isArray(items) ? items : [])) {
+          const li = document.createElement("li");
+          li.textContent = (item.title||"Unknown track")+": "+(item.reason||"No verified cover available");
+          list.append(li);
+        }
+        el("missing-artwork-title").textContent = list.childElementCount+" song(s) without verified cover art";
+        el("missing-artwork").hidden = list.childElementCount===0;
+      }
       function next() { clearTimeout(pollTimer); pollTimer=setTimeout(poll,1300); }
       async function poll() {
         if(!jobId)return;
@@ -353,7 +365,11 @@
             const fmt=jobFormat.toUpperCase();
             el("stage").textContent=jobMode==="single"?"Your "+fmt+" is ready":"Your "+fmt+" ZIP is ready";
             el("download-text").textContent=jobMode==="single"?"↓ DOWNLOAD YOUR "+fmt:"↓ DOWNLOAD YOUR "+fmt+" ZIP";
-            el("current").textContent=s.succeeded+" "+fmt+(s.succeeded===1?"":" files")+" converted"+(s.metadata?" · "+s.tagged_count+" tagged · "+s.official_art_count+" album covers"+(s.thumbnail_art_count?" · "+s.thumbnail_art_count+" thumbnails":""):"")+(s.title?" · "+s.title:"");
+            const spotifyCovers=jobSource==="spotify";
+            if(spotifyCovers) missingArtwork(s.missing_artwork);
+            el("current").textContent=s.succeeded+" "+fmt+(s.succeeded===1?"":" files")+" converted"+(s.metadata?(spotifyCovers
+              ?" · "+s.art_embedded_count+" covers embedded · "+s.art_unavailable_count+" unavailable"
+              :" · "+s.tagged_count+" tagged · "+s.official_art_count+" album covers"+(s.thumbnail_art_count?" · "+s.thumbnail_art_count+" thumbnails":"")):"")+(s.title?" · "+s.title:"");
             meter(100);
             el("download").href=apiUrl("/api/jobs/"+encodeURIComponent(jobId)+"/download");
             el("download").hidden=false;el("system").textContent="COMPLETE";safeStore(null);end();return;
