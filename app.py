@@ -466,7 +466,7 @@ def start():
         jid = uuid.uuid4().hex
         job = dict(id=jid, source=source, mode=mode, format=audio_format, url=url, quality=quality,
                    match_overrides=raw_overrides if source == "spotify" else {},
-                   metadata=data.get("metadata", True), tagged=[], directory=tempfile.mkdtemp(prefix="yubsub_"),
+                   metadata=data.get("metadata", True), tagged=[], artwork=[], directory=tempfile.mkdtemp(prefix="yubsub_"),
                    stop=threading.Event(), status="queued", title="", current="",
                    total=0, done=0, succeeded=0, track_percent=0, failed=[],
                    error=None, archive=None, finished=None)
@@ -492,8 +492,19 @@ def status(jid):
         tagged = job.get("tagged", [])
         response["metadata"] = job.get("metadata", True)
         response["tagged_count"] = len(tagged)
-        response["official_art_count"] = sum(t.get("art_source") == "coverartarchive" for t in tagged)
-        response["thumbnail_art_count"] = sum(t.get("art_source") == "youtube" for t in tagged)
+        response["official_art_count"] = sum(
+            t.get("art_source") in ("spotify", "coverartarchive") for t in tagged
+            if isinstance(t, dict) and t.get("art_embedded", True))
+        response["thumbnail_art_count"] = sum(
+            t.get("art_source") == "youtube" for t in tagged if isinstance(t, dict))
+        reports = job.get("artwork", [])
+        response["art_embedded_count"] = sum(bool(item.get("embedded")) for item in reports)
+        missing = [item for item in reports if not item.get("embedded")]
+        response["art_unavailable_count"] = len(missing)
+        response["missing_artwork"] = [
+            {"title": item.get("title", ""), "reason": item.get("reason", "")}
+            for item in missing
+        ]
         return jsonify(response)
 
 
