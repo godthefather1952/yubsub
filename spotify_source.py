@@ -266,7 +266,7 @@ def run_spotify_job(job, provider_factory=None):
         # 48-second global timeout, song #100 is never silently left unresolved.
         resolver = getattr(provider, "resolve_track", None)
         track_futures = {}
-        if callable(resolver) and job["mode"] in ("playlist", "album"):
+        if callable(resolver):
             metadata_pool = ThreadPoolExecutor(max_workers=4)
             track_futures = {row["url"]: metadata_pool.submit(resolver, row)
                              for row in {row["url"]: row for row in entries}.values()}
