@@ -67,8 +67,10 @@ def test_individual_album_art_is_cached_by_spotify_track_id(monkeypatch):
 
     monkeypatch.setattr(online, "_read_https", fetch)
     provider = online.YoutubeMatchProvider()
-    first = provider.metadata(PLAYLIST, 10)["tracks"]
-    second = provider.metadata(PLAYLIST, 10)["tracks"]
+    first = [provider.resolve_track(item)
+             for item in provider.metadata(PLAYLIST, 10)["tracks"]]
+    second = [provider.resolve_track(item)
+              for item in provider.metadata(PLAYLIST, 10)["tracks"]]
 
     assert [t["album"] for t in first] == [
         "First Album", "Second Album", "First Album"]
