@@ -21,7 +21,7 @@ jobs:
         include:
           - os: windows-2022
             platform: Windows
-          - os: macos-15
+          - os: macos-15-intel
             platform: macOS
           - os: ubuntu-24.04
             platform: ChromeOS-Linux-Preview
