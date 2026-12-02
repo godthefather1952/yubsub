@@ -499,12 +499,48 @@ def tag_wav(path, entry=None, detail=None):
     return tags_data
 
 
+def verify_embedded_art(path, audio_format):
+    """Reopen the exported audio and confirm readable front-cover image bytes.
+
+    This is not a claim that every media player displays artwork. In particular,
+    WAV players vary in their support for ID3 chunks.
+    Returns (verified, reason) without changing the media file.
+    """
+    try:
+        if audio_format == "mp3":
+            pictures = ID3(path).getall("APIC")
+        elif audio_format == "flac":
+            from mutagen.flac import FLAC
+            pictures = FLAC(path).pictures
+        elif audio_format == "wav":
+            from mutagen.wave import WAVE
+            tags = WAVE(path).tags
+            pictures = tags.getall("APIC") if tags is not None else []
+        else:
+            return False, "Unsupported audio format for artwork verification"
+        for picture in pictures:
+            if (getattr(picture, "type", None) == 3 and
+                    _image_type(getattr(picture, "data", b""))):
+                return True, ""
+        return False, "No readable embedded front cover found in output audio"
+    except Exception as exc:
+        # Mutagen may raise format-specific exceptions for damaged media.
+        return False, "Unable to reopen output audio to verify artwork: " + type(exc).__name__
+
+
 def tag_audio(path, audio_format, entry=None, detail=None):
-    """Best-effort type-dispatched tag writer for existing audio files."""
+    """Write tags, then reopen the finished MP3/FLAC/WAV to verify the cover."""
     if audio_format == "mp3":
-        return tag_mp3(path, entry, detail)
-    if audio_format == "flac":
-        return tag_flac(path, entry, detail)
-    if audio_format == "wav":
-        return tag_wav(path, entry, detail)
-    raise ValueError("Unsupported audio format for tagging")
+        result = tag_mp3(path, entry, detail)
+    elif audio_format == "flac":
+        result = tag_flac(path, entry, detail)
+    elif audio_format == "wav":
+        result = tag_wav(path, entry, detail)
+    else:
+        raise ValueError("Unsupported audio format for tagging")
+    embedded, reason = verify_embedded_art(path, audio_format)
+    result["art_embedded"] = embedded
+    result["art_reason"] = "" if embedded else (
+        reason if result.get("art_source") else
+        "No verified album cover found from Spotify or MusicBrainz")
+    return result
