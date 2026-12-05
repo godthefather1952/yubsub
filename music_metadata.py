@@ -102,7 +102,7 @@ def _permitted(url, purpose):
         if purpose == "spotify":
             return host == "i.scdn.co" or (host.startswith("image-cdn-") and host.endswith(".spotifycdn.com")) or host == "image-cdn.spotifycdn.com"
         if purpose == "apple":
-            return bool(re.fullmatch(r"is\\d+-ssl\\.mzstatic\\.com", host))
+            return bool(re.fullmatch(r"is\d+-ssl\.mzstatic\.com", host))
     except (ValueError, AttributeError):
         pass
     return False
