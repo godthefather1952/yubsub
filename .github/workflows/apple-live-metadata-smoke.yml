@@ -28,6 +28,7 @@ jobs:
           python - <<'PY'
           import json
           from apple_music_source import AppleMusicProvider
+          from music_metadata import _apple_art
 
           provider = AppleMusicProvider()
           inputs = [
@@ -41,7 +42,11 @@ jobs:
                   result = provider.metadata(url, 50)
                   tracks = result.get("tracks") or []
                   assert tracks and all(x.get("title") and x.get("artist") for x in tracks)
+                  cover, art_source = _apple_art(tracks[0], tracks[0])
                   results.append({"mode": mode, "count": len(tracks),
+                                  "cover_url": bool(tracks[0].get("thumbnail")),
+                                  "verified_image": bool(cover),
+                                  "art_source": art_source,
                                   "first_three": [
                                       {"title": x["title"], "artist": x["artist"]}
                                       for x in tracks[:3]],
