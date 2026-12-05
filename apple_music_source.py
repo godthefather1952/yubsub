@@ -119,6 +119,9 @@ def _art(url):
     host = (parsed.hostname or "").lower()
     if parsed.scheme != "https" or not re.fullmatch(r"is\d+-ssl\.mzstatic\.com", host):
         return ""
+    # Apple page JSON exposes an artwork template; turn it into a static
+    # rendition only after the host is checked. No arbitrary URL rewriting.
+    url = url.replace("{w}x{h}bb.{f}", "600x600bb.jpg")
     return url[:1024] if "{" not in url else ""
 
 
@@ -187,7 +190,11 @@ def _playlist_item(item, country, index, playlist_id):
     if not isinstance(item, dict):
         return None
     title = _clean(item.get("title") or item.get("name"))
-    artist = _clean(item.get("artistName"))
+    credits = item.get("subtitleLinks") or []
+    artist = _clean(item.get("artistName") or (
+        ", ".join(str(c.get("title")) for c in credits
+                  if isinstance(c, dict) and c.get("title"))
+        if isinstance(credits, list) else ""))
     if not title or not artist:
         return None
     # The server also renders non-track cards; only accept a track-shaped row.
@@ -200,7 +207,7 @@ def _playlist_item(item, country, index, playlist_id):
              and isinstance(links[0], dict)) else _clean(item.get("albumName"))
     cover = item.get("artwork") or {}
     if isinstance(cover, dict):
-        cover = cover.get("url") or ""
+        cover = cover.get("url") or (cover.get("dictionary") or {}).get("url") or ""
     return {
         "url": f"https://music.apple.com/{country}/song/{ident}" if ident else
                f"apple-track:{playlist_id}:{index}",
@@ -221,15 +228,28 @@ def _parse_playlist_page(html, canonical, maximum):
     pages = payload if isinstance(payload, list) else [payload]
     country = _country(canonical)
     playlist_id = urlsplit(canonical).path.rstrip("/").split("/")[-1]
-    for page in pages:
-        if not isinstance(page, dict):
-            continue
-        data = page.get("data") or {}
-        if not isinstance(data, dict):
-            continue
+    def sections_from(node):
+        # Apple currently wraps the useful page data in multiple data/list
+        # envelopes. Walk these only; never traverse individual media items.
+        if isinstance(node, list):
+            for entry in node:
+                yield from sections_from(entry)
+        elif isinstance(node, dict):
+            if isinstance(node.get("sections"), list):
+                yield node
+            else:
+                yield from sections_from(node.get("data"))
+
+    for data in sections_from(pages):
         seo = ((data.get("seoData") or {}).get("schemaContent") or {})
-        title = _clean(seo.get("name") or data.get("title") or "Apple Music playlist")
-        for section in data.get("sections") or []:
+        title = _clean(seo.get("name") or data.get("title"))
+        sections = data.get("sections") or []
+        if not title and sections:
+            first = (sections[0].get("items") or []) if isinstance(sections[0], dict) else []
+            if first and isinstance(first[0], dict):
+                title = _clean(first[0].get("title"))
+        title = title or "Apple Music playlist"
+        for section in sections:
             if not isinstance(section, dict):
                 continue
             raw = section.get("items") or []
