@@ -48,5 +48,28 @@ jobs:
                   results.append({"mode": mode, "passed": False,
                                   "reason": type(exc).__name__ + ": " + str(exc)[:250]})
           print(json.dumps(results, indent=2))
+          if not results[0]["passed"]:
+              # Diagnostic: print shape only, no complete song text or tokens.
+              from apple_music_source import _ServerData, _request, _MAX_HTML
+              html = _request(inputs[0][1], "music.apple.com", _MAX_HTML).decode("utf-8", "replace")
+              parser = _ServerData()
+              parser.feed(html)
+              print("playlist_html_bytes", len(html), "embedded_parts", len(parser.parts))
+              if parser.parts:
+                  payload = json.loads("".join(parser.parts))
+                  pages = payload if isinstance(payload, list) else [payload]
+                  for i, page in enumerate(pages[:3]):
+                      data = page.get("data") or {}
+                      print("page", i, "data_keys", list(data)[:30])
+                      for j, section in enumerate((data.get("sections") or [])[:12]):
+                          if isinstance(section, dict):
+                              items = section.get("items") or []
+                              print("section", j, "keys", list(section), "item_count", len(items))
+                              for item in items[:2]:
+                                  if isinstance(item, dict):
+                                      print("sample_keys", list(item)[:35],
+                                            "kind", item.get("type"), "id_prefix", str(item.get("id") or "")[:28],
+                                            "artistName", bool(item.get("artistName")),
+                                            "title", bool(item.get("title")))
           assert all(x["passed"] for x in results), "At least one public metadata route failed"
           PY
