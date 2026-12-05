@@ -82,7 +82,8 @@ def test_disabled_spotify_source_blocks_jobs_but_not_youtube(monkeypatch):
     monkeypatch.setattr(spotify, "_PROVIDER_FACTORY", None)
     client = app.app.test_client()
     assert client.get("/api/sources").json == {
-        "youtube": True, "spotify": False, "spotify_mode": "disabled"}
+        "youtube": True, "spotify": False, "apple_music": True,
+        "spotify_mode": "disabled"}
     assert client.post("/api/spotify/preview", json={"url": TRACK}).status_code == 503
     assert client.post("/api/jobs", json={
         "source": "spotify", "mode": "single", "url": TRACK}).status_code == 503

@@ -16,6 +16,7 @@ import yt_dlp
 from flask import Flask, jsonify, request, send_file
 from music_metadata import tag_audio
 from spotify_source import spotify_url, enabled as spotify_enabled, local_only as spotify_local_only, preview as spotify_preview_result, run_spotify_job
+from apple_music_source import AppleMusicProvider, apple_music_url, normalize_apple_preview
 
 ROOT = Path(__file__).resolve().parent
 app = Flask(__name__)
@@ -388,7 +389,7 @@ def local_source_request():
 @app.get("/api/sources")
 def sources():
     available = spotify_enabled() and (not spotify_local_only() or local_source_request())
-    return jsonify(youtube=True, spotify=available,
+    return jsonify(youtube=True, spotify=available, apple_music=True,
                    spotify_mode=("local_library" if spotify_local_only() else
                                  "automatic_match") if available else "disabled")
 
@@ -415,6 +416,23 @@ def spotify_preview():
         return jsonify(error="Spotify provider could not load this link."), 502
 
 
+@app.post("/api/apple-music/preview")
+def apple_music_preview():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("url"), str):
+        return jsonify(error="Provide an Apple Music song, album or public playlist URL."), 400
+    match = apple_music_url(data["url"])
+    if not match:
+        return jsonify(error="Invalid Apple Music URL."), 400
+    try:
+        raw = AppleMusicProvider().metadata(match[0], MAX_TRACKS)
+        result = normalize_apple_preview(raw, match[0], match[1], MAX_TRACKS)
+        return jsonify(source="apple_music", **result)
+    except Exception as exc:
+        app.logger.warning("Apple Music metadata preview failed: %s", exc)
+        return jsonify(error="Cannot read this public Apple Music link."), 502
+
+
 @app.post("/api/jobs")
 def start():
     data = request.get_json(silent=True)
@@ -422,9 +440,16 @@ def start():
         return jsonify(error="Submit a YouTube URL."), 400
     mode = data.get("mode", "playlist")
     source = data.get("source", "youtube")
-    if source not in ("youtube", "spotify"):
+    if source not in ("youtube", "spotify", "apple_music"):
         return jsonify(error="Unsupported audio source."), 400
-    if source == "spotify":
+    if source == "apple_music":
+        if mode not in ("playlist", "single", "album"):
+            return jsonify(error="Choose Apple Music song, playlist or album mode."), 400
+        match = apple_music_url(str(data.get("url", "")))
+        if not match or match[1] != mode:
+            return jsonify(error="Enter an Apple Music link matching the selected content type."), 400
+        url = match[0]
+    elif source == "spotify":
         if mode not in ("playlist", "single", "album"):
             return jsonify(error="Choose Spotify song, playlist or album mode."), 400
         match = spotify_url(str(data.get("url", "")))
@@ -471,7 +496,7 @@ def start():
                    total=0, done=0, succeeded=0, track_percent=0, failed=[],
                    error=None, archive=None, finished=None)
         JOBS[jid] = job
-    worker = run_spotify_job if source == "spotify" else run_job
+    worker = run_spotify_job if source in ("spotify", "apple_music") else run_job
     threading.Thread(target=worker, args=(job,), daemon=True).start()
     return jsonify(id=jid), 202
 
@@ -493,7 +518,7 @@ def status(jid):
         response["metadata"] = job.get("metadata", True)
         response["tagged_count"] = len(tagged)
         response["official_art_count"] = sum(
-            t.get("art_source") in ("spotify", "coverartarchive") for t in tagged
+            t.get("art_source") in ("spotify", "apple", "coverartarchive") for t in tagged
             if isinstance(t, dict) and t.get("art_embedded", True))
         response["thumbnail_art_count"] = sum(
             t.get("art_source") == "youtube" for t in tagged if isinstance(t, dict))
