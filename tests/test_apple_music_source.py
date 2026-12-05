@@ -71,6 +71,41 @@ def test_public_playlist_reads_titles_artists_albums_and_order():
     assert len(apple._parse_playlist_page(_page(items), PLAYLIST, 2)["tracks"]) == 2
 
 
+def test_nested_live_apple_playlist_shape_and_artwork_template():
+    """Apple web page data is nested in data lists, unlike earlier fixtures."""
+    album_art = (
+        "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/aa/sample.jpg/"
+        "{w}x{h}bb.{f}")
+    data = [{"data": [{"intent": {"$kind": "PlaylistDetailPageIntent"},
+                       "data": {"sections": [
+                           {"items": [{"id": "playlist-detail-header", "title": "Fresh Mix"}]},
+                           {"items": [{
+                               "id": "track-lockup - pl.f4d106fed2bd41149aaacabb233eb5eb - 6796864754",
+                               "title": "BbY WOW",
+                               "subtitleLinks": [{"title": "KAROL G"},
+                                                 {"title": "Judeline"},
+                                                 {"title": "rusowsky"}],
+                               "duration": 225835,
+                               "tertiaryLinks": [{"title": "Sample Album"}],
+                               "artwork": {"dictionary": {"url": album_art}},
+                               "contentDescriptor": {
+                                   "kind": "song",
+                                   "identifiers": {"storeAdamID": "6796864754"}},
+                           }]}]}}]}]
+    html = ('<script type="application/json" id="serialized-server-data">'
+            + json.dumps(data) + '</script>')
+    result = apple._parse_playlist_page(html, PLAYLIST, 50)
+    assert result["title"] == "Fresh Mix"
+    assert len(result["tracks"]) == 1
+    track = result["tracks"][0]
+    assert track["title"] == "BbY WOW"
+    assert track["artist"] == "KAROL G, Judeline, rusowsky"
+    assert track["album"] == "Sample Album"
+    assert track["duration_ms"] == 225835
+    assert track["url"].endswith("/6796864754")
+    assert track["thumbnail"].endswith("/600x600bb.jpg")
+
+
 def test_private_or_invalid_apple_playlist_fails_cleanly():
     with pytest.raises(ValueError, match="public tracklist"):
         apple._parse_playlist_page("<html>no metadata</html>", PLAYLIST, 10)
