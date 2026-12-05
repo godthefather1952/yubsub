@@ -5,6 +5,8 @@ on:
       - feature/apple-music-metadata-v070
     paths:
       - .github/workflows/apple-live-metadata-smoke.yml
+      - apple_music_source.py
+      - tests/test_apple_music_source.py
   workflow_dispatch:
 
 permissions:
