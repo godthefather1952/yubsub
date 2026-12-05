@@ -290,8 +290,9 @@ class AppleMusicProvider:
             return track
         if track.get("thumbnail") and track.get("album"):
             return track
+        key = (ident, normalize(track.get("title")), normalize(track.get("artist")))
         with self._cache_lock:
-            cached = self._cache.get(ident)
+            cached = self._cache.get(key)
         if cached is not None:
             return {**track, **cached}
         try:
@@ -305,7 +306,7 @@ class AppleMusicProvider:
                           ("album", "thumbnail", "release_date", "isrc", "track_number")
                           if candidate.get(k)}
                 with self._cache_lock:
-                    self._cache[ident] = fields
+                    self._cache[key] = fields
                 return {**track, **fields}
         except (ValueError, OSError, json.JSONDecodeError):
             pass
