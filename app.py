@@ -518,7 +518,7 @@ def status(jid):
         response["metadata"] = job.get("metadata", True)
         response["tagged_count"] = len(tagged)
         response["official_art_count"] = sum(
-            t.get("art_source") in ("spotify", "coverartarchive") for t in tagged
+            t.get("art_source") in ("spotify", "apple", "coverartarchive") for t in tagged
             if isinstance(t, dict) and t.get("art_embedded", True))
         response["thumbnail_art_count"] = sum(
             t.get("art_source") == "youtube" for t in tagged if isinstance(t, dict))
