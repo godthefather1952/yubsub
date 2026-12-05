@@ -18,7 +18,7 @@ def test_wav_api_is_enabled_for_every_desktop():
     assert 'name="format" value="wav"' in ui
     assert '"wav"].includes(s.format)' in ui
     assert 'el("quality-section").hidden = fmt!=="MP3"' in ui
-    assert 'metadata:jobSource==="spotify"||el("metadata").checked' in ui
+    assert 'metadata:jobSource!=="youtube"||el("metadata").checked' in ui
 
 
 def test_macos_and_windows_save_as_reuse_all_audio_formats():
