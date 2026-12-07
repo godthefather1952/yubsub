@@ -66,6 +66,7 @@ build/bin/deno --version
 build/bin/ffmpeg -version | head -n 1
 build/bin/ffprobe -version | head -n 1
 
+cp LICENSE build/licenses/YUBSUB-GPL-3.0.txt
 python mac-app/make_icon.py
 
 # NOTE: PyInstaller's --onedir --windowed generates the macOS .app bundle.
