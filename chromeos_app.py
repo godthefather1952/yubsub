@@ -146,7 +146,7 @@ def smoke_test():
     assert page.data == bundled_ui, "ChromeOS Flask page differs from bundled UI"
     for marker in (b'id="format-pill-group"', b'class="format-selection-pill"',
                    b'id="bitrate-slider"', b'data-bitrate="320"',
-                   b'v0.6.2 BETA'):
+                   b'v0.7.0'):
         assert marker in bundled_ui, f"ChromeOS UI missing {marker!r}"
     assert b'id="bitrate-value"' not in bundled_ui
     assert client.get("/static/config.js").status_code == 200
