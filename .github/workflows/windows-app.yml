@@ -31,6 +31,10 @@ jobs:
   build:
     name: Windows x64 portable and installer
     runs-on: windows-2022
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -53,6 +57,60 @@ jobs:
         env:
           SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
         run: ./windows-app/build_windows.ps1
+
+      - name: Require reviewed production signing configuration
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          READY: ${{ vars.SIGNPATH_RELEASE_READY }}
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          EXE_CONFIG: ${{ vars.SIGNPATH_EXE_CONFIG_SLUG }}
+          INSTALLER_CONFIG: ${{ vars.SIGNPATH_INSTALLER_CONFIG_SLUG }}
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if ($env:READY -ne 'true') { throw "Production signing blocked: complete license and SignPath review first." }
+          foreach ($name in @('ORG','PROJECT','POLICY','EXE_CONFIG','INSTALLER_CONFIG','TOKEN')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "Missing production signing configuration: $name"
+            }
+          }
+
+      - name: Upload only the first-party unsigned executable
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        id: unsigned-exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: signpath-unsigned-yubsub-exe
+          path: dist/YUBSUB/YUBSUB.exe
+          if-no-files-found: error
+
+      - name: Submit YUBSUB executable to SignPath for manual approval
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: '${{ vars.SIGNPATH_PROJECT_SLUG }}'
+          signing-policy-slug: '${{ vars.SIGNPATH_POLICY_SLUG }}'
+          artifact-configuration-slug: '${{ vars.SIGNPATH_EXE_CONFIG_SLUG }}'
+          github-artifact-id: '${{ steps.unsigned-exe.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: 'signed-exe'
+
+      - name: Verify signed executable and replace before packaging
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem signed-exe -Recurse -File
+          if (@($signed).Count -ne 1 -or $signed.Name -ne 'YUBSUB.exe') { throw "Unexpected SignPath executable response" }
+          ./windows-app/verify_authenticode.ps1 -Path $signed.FullName
+          Copy-Item $signed.FullName dist/YUBSUB/YUBSUB.exe -Force
+          ./windows-app/verify_authenticode.ps1 -Path dist/YUBSUB/YUBSUB.exe
+          $p = Start-Process -FilePath (Resolve-Path 'dist/YUBSUB/YUBSUB.exe') -ArgumentList '--smoke-test' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Signed executable smoke test failed" }
 
       - name: Install Inno Setup
         shell: pwsh
@@ -83,6 +141,46 @@ jobs:
           New-Item -ItemType Directory -Force -Path release | Out-Null
           Copy-Item $setup release/
           Copy-Item $portable release/
+
+      - name: Upload unsigned installer containing the signed YUBSUB executable
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        id: unsigned-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: signpath-unsigned-yubsub-setup
+          path: release/YUBSUB-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Submit YUBSUB installer to SignPath for manual approval
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '${{ vars.SIGNPATH_ORGANIZATION_ID }}'
+          project-slug: '${{ vars.SIGNPATH_PROJECT_SLUG }}'
+          signing-policy-slug: '${{ vars.SIGNPATH_POLICY_SLUG }}'
+          artifact-configuration-slug: '${{ vars.SIGNPATH_INSTALLER_CONFIG_SLUG }}'
+          github-artifact-id: '${{ steps.unsigned-setup.outputs.artifact-id }}'
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: 'signed-setup'
+
+      - name: Verify installer signature and final release payloads
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $version = (Get-Content windows-app/VERSION -Raw).Trim()
+          $name = "YUBSUB-Setup-v$version.exe"
+          $signed = Get-ChildItem signed-setup -Recurse -File
+          if (@($signed).Count -ne 1 -or $signed.Name -ne $name) { throw "Unexpected SignPath installer response" }
+          ./windows-app/verify_authenticode.ps1 -Path $signed.FullName
+          Copy-Item $signed.FullName "release/$name" -Force
+          ./windows-app/verify_authenticode.ps1 -Path "release/$name"
+          $zip = "release/YUBSUB-Windows-x64-Portable-v$version.zip"
+          Expand-Archive $zip -DestinationPath verified-portable -Force
+          ./windows-app/verify_authenticode.ps1 -Path verified-portable/YUBSUB/YUBSUB.exe
+          Get-FileHash "release/$name" -Algorithm SHA256
+          Get-FileHash $zip -Algorithm SHA256
 
       - name: Upload Windows executable and installer
         uses: actions/upload-artifact@v4
@@ -135,4 +233,4 @@ jobs:
             echo "::error::Windows release tag $tag already exists. Increment windows-app/VERSION for a new release."
             exit 1
           fi
-          gh release create "$tag"             "release/YUBSUB-Setup-v$version.exe"             "release/YUBSUB-Windows-x64-Portable-v$version.zip"             release/windows-update.json             release/windows-update.sig             release/SHA256SUMS-windows.txt             --target "$GITHUB_SHA"             --title "YUBSUB Desktop v$version — Windows x64"             --latest=false             --notes "Windows x64 desktop release: local single/playlist conversion, MP3/FLAC, optional metadata and cover art, native save/paste, signed update checks. Installer provides Start Menu and uninstall support. Windows may display a SmartScreen warning until code signing is configured."
+          gh release create "$tag"             "release/YUBSUB-Setup-v$version.exe"             "release/YUBSUB-Windows-x64-Portable-v$version.zip"             release/windows-update.json             release/windows-update.sig             release/SHA256SUMS-windows.txt             --target "$GITHUB_SHA"             --title "YUBSUB Desktop v$version — Windows x64"             --latest=false             --notes "Windows x64 desktop release: local single/playlist conversion, MP3/FLAC, optional metadata and cover art, native save/paste, signed update checks. Installer provides Start Menu and uninstall support. Authenticode signatures by SignPath Foundation; SmartScreen reputation warnings may still occur. See the repository Code signing policy."
