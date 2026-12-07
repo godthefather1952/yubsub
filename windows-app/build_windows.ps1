@@ -75,12 +75,16 @@ if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notm
 $updateKey = $env:SPARKLE_PUBLIC_ED_KEY
 if (-not $updateKey) { $updateKey = "" }
 [IO.File]::WriteAllText((Join-Path (Get-Location) "build/update-public-key.txt"), $updateKey.Trim())
+Copy-Item "LICENSE" "build/licenses/YUBSUB-GPL-3.0.txt" -Force
+python windows-app/make_version_info.py
+if ($LASTEXITCODE -ne 0) { throw "Version resource generation failed" }
 python windows-app/make_icon.py
 if ($LASTEXITCODE -ne 0) { throw "Icon generation failed" }
 
 $installerArgs = @(
   "--clean", "--noconfirm", "--name", "YUBSUB", "--windowed", "--onedir",
   "--icon", "build/YUBSUB.ico",
+  "--version-file", "build/YUBSUB-version.txt",
   "--add-data", "static;static",
   "--add-data", "windows-app/VERSION;windows-app",
   "--add-data", "build/update-public-key.txt;.",
