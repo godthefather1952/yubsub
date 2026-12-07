@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0c0e">
-  <meta name="yubsub-release-channel" content="v0.6.2-rc.1">
+  <meta name="yubsub-release-channel" content="v0.7.0">
   <meta name="description" content="YUBSUB by 2.wav. Turn authorized YouTube playlists into organized MP3 ZIP archives.">
   <title>YUBSUB — Your playlist. One ZIP.</title>
   <style>
@@ -70,7 +70,7 @@
     .audio-format-grid .mode-option:hover input:not(:checked)+span{color:#fff2ae}
     .mode-option{display:block;cursor:pointer;position:relative}
     .mode-option[hidden]{display:none!important}
-    .source-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:10px}
+    .source-grid{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:10px}
     .spotify-preview{margin:15px 0 0;background:#191c1e;border:1px solid #3d3d37;border-radius:12px;padding:14px}
     .spotify-preview-header{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--yellow);font-size:11px;font-weight:800}
     .spotify-preview ul{list-style:none;margin:12px 0 0;padding:0}
@@ -145,7 +145,7 @@
         <span class="brandicon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 18V14M9 24V8M14 20V12M19 27V5M24 22V10M29 18V14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>
         <span class="brandwords"><span class="brandname">yubsub<span style="color:var(--yellow)">.</span></span><span class="byline">BY 2.WAV</span></span>
       </a>
-      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.6.2 BETA</span></div>
+      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.7.0</span></div>
     </header>
     <main class="main">
       <section aria-labelledby="headline">
@@ -164,10 +164,10 @@
         </div>
         <div class="workspace-body">
           <form id="form">
-            <div class="field-head"><label for="url"><span class="num">01 /</span> <span id="linklabel">PASTE A LINK</span></label><span class="field-help" id="url-source-help">Spotify or YouTube</span></div>
-            <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="Paste a Spotify or YouTube link"><button type="button" class="paste" id="paste">PASTE</button></div>
+            <div class="field-head"><label for="url"><span class="num">01 /</span> <span id="linklabel">PASTE A LINK</span></label><span class="field-help" id="url-source-help">YouTube, Spotify or Apple Music</span></div>
+            <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="Paste a YouTube, Spotify or Apple Music link"><button type="button" class="paste" id="paste">PASTE</button></div>
             <div class="spotify-preview" id="spotify-preview" hidden aria-live="polite">
-              <div class="spotify-preview-header"><span id="spotify-preview-title">SPOTIFY PREVIEW</span><span id="spotify-preview-count"></span></div>
+              <div class="spotify-preview-header"><span id="spotify-preview-title">MUSIC PREVIEW</span><span id="spotify-preview-count"></span></div>
               <ul id="spotify-preview-tracks"></ul>
             </div>
             <div id="source-controls" hidden>
@@ -175,6 +175,7 @@
             <div class="mode-grid source-grid" role="radiogroup" aria-label="Audio source">
               <label class="mode-option"><input type="radio" name="source" value="youtube" checked><span><b>YOUTUBE</b><small>VIDEO + MUSIC</small></span></label>
               <label class="mode-option"><input type="radio" name="source" value="spotify"><span><b>SPOTIFY</b><small>AUTO-MATCH AUDIO</small></span></label>
+              <label class="mode-option"><input type="radio" name="source" value="apple_music"><span><b>APPLE MUSIC</b><small>PUBLIC METADATA</small></span></label>
             </div>
                         </div>
             <div id="mode-controls">
@@ -253,7 +254,7 @@
       const NEEDS_API = !LOCAL && !API_ROOT;
       const apiUrl = path => API_ROOT + path;
       let jobId = null, pollTimer = null, busy = false, retries = 0, jobMode = "playlist", jobFormat = "mp3", jobSource = "youtube";
-      let spotifyAvailable = false;
+      let spotifyAvailable = false, appleMusicAvailable = false;
       let spotifySelections = Object.create(null);
       let spotifyPreviewLink = "", spotifyPreviewData = null, spotifyPreviewPromise = null, previewingSpotify = false;
       const sourceRadios = Array.from(document.querySelectorAll('input[name="source"]'));
@@ -287,31 +288,34 @@
       setBitrateIndex(initialQualityIndex < 0 ? 1 : initialQualityIndex);
       const updateModeUI = () => {
         const spotify = selectedSource() === "spotify";
-        el("mode-controls").hidden=spotify;
-        el("album-option").hidden = !spotify;
-        if(!spotify && selectedMode()==="album") modeRadios[0].checked=true;
+        const apple = selectedSource() === "apple_music";
+        const catalog = spotify || apple;
+        el("mode-controls").hidden=catalog;
+        el("album-option").hidden = !catalog;
+        if(!catalog && selectedMode()==="album") modeRadios[0].checked=true;
         const one = selectedMode() === "single";
         const fmt = selectedFormat().toUpperCase();
         syncFormatPill();
-        el("single-mode-title").textContent=spotify?"SINGLE TRACK":"SINGLE VIDEO";
-        el("url-source-help").textContent="Spotify or YouTube";
+        el("single-mode-title").textContent=catalog?"SINGLE TRACK":"SINGLE VIDEO";
+        el("url-source-help").textContent="YouTube, Spotify or Apple Music";
         el("linklabel").textContent="PASTE A LINK";
-        el("url").placeholder="Paste a Spotify or YouTube link";
+        el("url").placeholder="Paste a YouTube, Spotify or Apple Music link";
         el("playlist-format-hint").textContent=fmt+" ZIP ARCHIVE";
         el("single-format-hint").textContent="ONE "+fmt+" FILE";
         el("quality-section").hidden = fmt!=="MP3";
         // Spotify metadata is automatic; don't show a toggle that cannot
         // disable tagging for this source.
-        if(spotify)el("metadata").checked=true;
-        el("metadata").disabled=spotify;
-        el("metadata-help").textContent=spotify
-          ? "Automatic Spotify artist, album and cover artwork tagging."
+        if(catalog)el("metadata").checked=true;
+        el("metadata").disabled=catalog;
+        el("metadata-help").textContent=catalog
+          ? "Automatic catalog artist, album and cover artwork tagging."
           : "Embed song, artist, album and original year when confidently identified.";
         if (!busy) el("gotext").textContent = spotify && !spotifyAvailable
           ? "SPOTIFY UNAVAILABLE"
-          : spotify && one ? "DOWNLOAD SONG · "+fmt
+          : apple && !appleMusicAvailable ? "APPLE MUSIC UNAVAILABLE"
+          : catalog && one ? "DOWNLOAD SONG · "+fmt
           : one ? "DOWNLOAD MY " + fmt : "BUILD MY " + fmt + " ZIP";
-        if(!busy)el("go").disabled=NEEDS_API||(spotify&&!spotifyAvailable);
+        if(!busy)el("go").disabled=NEEDS_API||(spotify&&!spotifyAvailable)||(apple&&!appleMusicAvailable);
       };
       [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.addEventListener("change", () => { el("spotify-preview").hidden=true; spotifySelections=Object.create(null); updateModeUI(); clearError(); }));
       const safeStore = (value) => { try { if(value) sessionStorage.setItem(JOB_KEY,value); else sessionStorage.removeItem(JOB_KEY); } catch {} };
@@ -320,7 +324,7 @@
       const clearError = () => { el("error").hidden = true; el("error").textContent = ""; };
       const meter = value => { const n = Math.max(0,Math.min(100,Math.round(value))); el("fill").style.width = n + "%"; el("percent").textContent = n + "%"; el("progress").setAttribute("aria-valuenow",String(n)); };
       const end = () => { busy=false; el("go").disabled=false; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=false); updateModeUI(); el("cancel").hidden=true; };
-      const startUI = () => { el("missing-artwork").hidden=true; el("missing-artwork-list").replaceChildren(); jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobSource==="spotify"?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
+      const startUI = () => { el("missing-artwork").hidden=true; el("missing-artwork-list").replaceChildren(); jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobSource!=="youtube"?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
       async function api(path, options) { const r=await fetch(apiUrl(path),{cache:"no-store",...options}); const data=await r.json().catch(()=>({})); if(!r.ok) throw Error(data.error||("Server returned "+r.status)); return data; }
       function skipped(items) { const list=el("skiplist"); list.replaceChildren(); if(!items||!items.length){el("skipped").hidden=true;return;} for(const message of items){const li=document.createElement("li");li.textContent=message;list.append(li);} el("skiptitle").textContent=items.length+" skipped track(s)"; el("skipped").hidden=false; }
       function missingArtwork(items) {
@@ -340,7 +344,7 @@
         try {
           const s=await api("/api/jobs/"+encodeURIComponent(jobId));
           retries=0;
-          if(s.source==="youtube"||s.source==="spotify"){
+          if(["youtube","spotify","apple_music"].includes(s.source)){
             jobSource=s.source;
             const sourceRadio=sourceRadios.find(input=>input.value===jobSource);
             if(sourceRadio && !sourceRadio.checked){sourceRadio.checked=true;updateModeUI();}
@@ -365,7 +369,7 @@
             const fmt=jobFormat.toUpperCase();
             el("stage").textContent=jobMode==="single"?"Your "+fmt+" is ready":"Your "+fmt+" ZIP is ready";
             el("download-text").textContent=jobMode==="single"?"↓ DOWNLOAD YOUR "+fmt:"↓ DOWNLOAD YOUR "+fmt+" ZIP";
-            const spotifyCovers=jobSource==="spotify";
+            const spotifyCovers=jobSource!=="youtube";
             if(spotifyCovers) missingArtwork(s.missing_artwork);
             el("current").textContent=s.succeeded+" "+fmt+(s.succeeded===1?"":" files")+" converted"+(s.metadata?(spotifyCovers
               ?" · "+s.art_embedded_count+" covers embedded · "+s.art_unavailable_count+" unavailable"
@@ -533,7 +537,7 @@
         clearTimeout(pollTimer);jobId=null;retries=0;startUI();
         const checked=document.querySelector('input[name="quality"]:checked');
         try{
-          const job=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source:jobSource,mode:jobMode,format:jobFormat,url:link,quality:checked?checked.value:"192",metadata:jobSource==="spotify"||el("metadata").checked})});
+          const job=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source:jobSource,mode:jobMode,format:jobFormat,url:link,quality:checked?checked.value:"192",metadata:jobSource!=="youtube"||el("metadata").checked})});
           jobId=job.id;safeStore(jobId);await poll();
         }catch(e){error(e.message);el("system").textContent="READY TO RUN";end();}
       });
@@ -544,15 +548,16 @@
         try {
           const u=new URL(link);
           const spotify=u.protocol==="https:"&&u.hostname==="open.spotify.com";
+          const apple=u.protocol==="https:"&&u.hostname==="music.apple.com";
           const youtube=["youtube.com","www.youtube.com","m.youtube.com","music.youtube.com","youtu.be","www.youtu.be"].includes(u.hostname);
-          if(!spotify&&!youtube)return;
-          const source=spotify?"spotify":"youtube";
+          if(!spotify&&!apple&&!youtube)return;
+          const source=spotify?"spotify":apple?"apple_music":"youtube";
           const radio=sourceRadios.find(input=>input.value===source);
           if(radio && !radio.checked)radio.checked=true;
-          if(spotify){
+          if(spotify||apple){
             const segments=u.pathname.split("/").filter(Boolean);
-            const kind=segments.find(part=>["track","playlist","album"].includes(part));
-            const target=kind==="track"?"single":kind;
+            const kind=segments.find(part=>["track","song","playlist","album"].includes(part));
+            const target=(kind==="track"||kind==="song"||(apple&&kind==="album"&&u.searchParams.has("i")))?"single":kind;
             const mode=modeRadios.find(input=>input.value===target);
             if(mode)mode.checked=true;
           } else {
@@ -567,14 +572,15 @@
       // The Spotify source is optional; never advertise a download without it.
       if(!NEEDS_API)api("/api/sources").then(info=>{
         spotifyAvailable=Boolean(info.spotify);
+        appleMusicAvailable=Boolean(info.apple_music);
         updateModeUI();
-      }).catch(()=>{spotifyAvailable=false;updateModeUI();});
+      }).catch(()=>{spotifyAvailable=false;appleMusicAvailable=false;updateModeUI();});
       // Preview matching results once per pasted URL. Reuse the pending call
       // when blur and the Download button happen together.
       function renderSpotifyPreview(preview){
         // Informational only. No confirmation dialogs, candidate selection,
         // or other hurdles between pasting and downloading.
-        el("spotify-preview-title").textContent=preview.title||"SPOTIFY SONG";
+        el("spotify-preview-title").textContent=preview.title||"MUSIC PREVIEW";
         el("spotify-preview-count").textContent=preview.tracks.length+" TRACKS";
         const list=el("spotify-preview-tracks");
         list.replaceChildren();
@@ -597,7 +603,7 @@
         if(spotifyPreviewLink===link && spotifyPreviewPromise)return spotifyPreviewPromise;
         spotifyPreviewLink=link;
         spotifyPreviewData=null;
-        spotifyPreviewPromise=api("/api/spotify/preview",{
+        spotifyPreviewPromise=api(selectedSource()==="apple_music"?"/api/apple-music/preview":"/api/spotify/preview",{
           method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({url:link,include_matches:false})
         }).then(preview=>{
@@ -614,11 +620,13 @@
         return spotifyPreviewPromise;
       }
       el("url").addEventListener("blur",async()=>{
-        if(busy||selectedSource()!=="spotify"||!spotifyAvailable)return;
+        if(busy||!["spotify","apple_music"].includes(selectedSource())||
+           (selectedSource()==="spotify"&&!spotifyAvailable)||
+           (selectedSource()==="apple_music"&&!appleMusicAvailable))return;
         const link=el("url").value.trim();
-        if(!link.startsWith("https://open.spotify.com/"))return;
+        if(!link.startsWith("https://open.spotify.com/")&&!link.startsWith("https://music.apple.com/"))return;
         try{await loadSpotifyPreview(link);}
-        catch(e){if(!busy)error("Spotify link: "+e.message);}
+        catch(e){if(!busy)error("Music link: "+e.message);}
       });
       el("cancel").addEventListener("click",async()=>{
         if(!jobId||!busy)return;el("cancel").disabled=true;

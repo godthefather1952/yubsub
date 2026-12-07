@@ -2,28 +2,26 @@
 
 ## Release channels and safe fallback
 
-**Stable — v0.5.1:** This is the last publicly verified YUBSUB desktop release,
-with YouTube single/playlist conversion and MP3, FLAC, and WAV export.
+**Stable — v0.7.0:** Adds public Apple Music song, album and playlist link recognition
+alongside YouTube and Spotify. Apple Music and Spotify provide metadata only; the
+actual conversion pipeline matches separately available YouTube recordings, and
+users must have permission to save the audio.
 
-- [Download v0.5.1 for Mac](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.5.1)
-- [Download v0.5.1 for Windows](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.5.1)
-- [Download v0.5.1 for ChromeOS](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.5.1)
+- [Download v0.7.0 for Mac](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.7.0)
+- [Download v0.7.0 for Windows](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.7.0)
+- [Download v0.7.0 for ChromeOS](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.7.0)
 
-**Testing — v0.6.1 release candidate:** Adds Spotify song-link identification,
-recording matching against YouTube, and experimental desktop audio retrieval.
-Spotify is **metadata only**; audio comes from separately available YouTube
-recordings and is subject to source restrictions and applicable permissions.
+**Previous stable — v0.6.2:** Official signed update manifests and platform
+installers are preserved for rollback if the new source causes issues.
+- [Windows v0.6.2](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.6.2)
+- [macOS v0.6.2](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.6.2)
+- [ChromeOS v0.6.2](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.6.2)
 
-Live metadata and candidate search tests passed on Linux and macOS, but
-YouTube blocked the GitHub-hosted audio downloads with a sign-in/bot challenge.
-The complete Spotify-link download still requires verification on a user's
-desktop network. Therefore v0.6.1 is a **beta/prerelease, not the stable
-automatic update**. The hosted Render conversion backend keeps Spotify
-disabled by default until live source retrieval is verified.
-
-See [Release candidate and rollback notes](RELEASE_CANDIDATE.md) and
-[Live Spotify-link test evidence](LIVE_SPOTIFY_TEST_RESULTS.md). Stable
-release tags and update feeds for v0.5.1 are preserved.
+The public Apple Music reader uses Apple's public page metadata and the iTunes
+lookup API without user credentials. It does not access encrypted Apple Music
+streaming audio. Personal/private playlists are unsupported. Commercial use of
+Apple metadata and cover artwork is subject to Apple's terms and permissions.
+Testing public metadata does not verify real playback/download availability.
 
 ## YUBSUB desktop app — ChromeOS Linux
 

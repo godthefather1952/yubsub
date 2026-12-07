@@ -18,7 +18,7 @@ def test_wav_api_is_enabled_for_every_desktop():
     assert 'name="format" value="wav"' in ui
     assert '"wav"].includes(s.format)' in ui
     assert 'el("quality-section").hidden = fmt!=="MP3"' in ui
-    assert 'metadata:jobSource==="spotify"||el("metadata").checked' in ui
+    assert 'metadata:jobSource!=="youtube"||el("metadata").checked' in ui
 
 
 def test_macos_and_windows_save_as_reuse_all_audio_formats():
@@ -48,7 +48,7 @@ def test_desktop_release_versions_are_synced_for_wav():
         read("windows-app/VERSION").strip(),
         read("chromeos-app/VERSION").strip(),
     ]
-    assert versions == ["0.6.2", "0.6.2", "0.6.2"]  # v0.6.2 isolated test builds
+    assert versions == ["0.7.0", "0.7.0", "0.7.0"]  # Apple Music v0.7.0 release
 
 
 def test_releases_publish_to_distinct_signed_channels():
@@ -65,11 +65,15 @@ def test_releases_publish_to_distinct_signed_channels():
 
 
 
-def test_macos_and_chromeos_bundle_the_same_v062_interface():
+def test_macos_and_chromeos_bundle_the_same_v070_interface():
     ui = read("static/index.html")
     assert ui == read("index.html")
-    assert "v0.6.2 BETA" in ui
-    assert 'content="v0.6.2-rc.1"' in ui
+    assert ">v0.7.0</span>" in ui
+    assert 'content="v0.7.0"' in ui
+    assert "b'v0.7.0'" in read("mac_app.py")
+    assert "b'v0.7.0'" in read("chromeos_app.py")
+    assert "b'v0.6.2 BETA'" not in read("mac_app.py")
+    assert "b'v0.6.2 BETA'" not in read("chromeos_app.py")
     for marker in (
         'id="format-pill-group"',
         'class="format-selection-pill"',
