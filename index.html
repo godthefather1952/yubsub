@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0c0e">
-  <meta name="yubsub-release-channel" content="v0.6.2-rc.1">
+  <meta name="yubsub-release-channel" content="v0.7.0">
   <meta name="description" content="YUBSUB by 2.wav. Turn authorized YouTube playlists into organized MP3 ZIP archives.">
   <title>YUBSUB — Your playlist. One ZIP.</title>
   <style>
@@ -145,7 +145,7 @@
         <span class="brandicon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 18V14M9 24V8M14 20V12M19 27V5M24 22V10M29 18V14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>
         <span class="brandwords"><span class="brandname">yubsub<span style="color:var(--yellow)">.</span></span><span class="byline">BY 2.WAV</span></span>
       </a>
-      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.6.2 BETA</span></div>
+      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.7.0</span></div>
     </header>
     <main class="main">
       <section aria-labelledby="headline">
@@ -167,7 +167,7 @@
             <div class="field-head"><label for="url"><span class="num">01 /</span> <span id="linklabel">PASTE A LINK</span></label><span class="field-help" id="url-source-help">YouTube, Spotify or Apple Music</span></div>
             <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="Paste a YouTube, Spotify or Apple Music link"><button type="button" class="paste" id="paste">PASTE</button></div>
             <div class="spotify-preview" id="spotify-preview" hidden aria-live="polite">
-              <div class="spotify-preview-header"><span id="spotify-preview-title">SPOTIFY PREVIEW</span><span id="spotify-preview-count"></span></div>
+              <div class="spotify-preview-header"><span id="spotify-preview-title">MUSIC PREVIEW</span><span id="spotify-preview-count"></span></div>
               <ul id="spotify-preview-tracks"></ul>
             </div>
             <div id="source-controls" hidden>
@@ -292,7 +292,7 @@
         const catalog = spotify || apple;
         el("mode-controls").hidden=catalog;
         el("album-option").hidden = !catalog;
-        if(!spotify && selectedMode()==="album") modeRadios[0].checked=true;
+        if(!catalog && selectedMode()==="album") modeRadios[0].checked=true;
         const one = selectedMode() === "single";
         const fmt = selectedFormat().toUpperCase();
         syncFormatPill();
