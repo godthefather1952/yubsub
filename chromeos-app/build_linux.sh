@@ -57,6 +57,7 @@ python3 -m PyInstaller --clean --noconfirm \
   --name yubsub \
   --onedir \
   --add-data 'static:static' \
+  --add-data 'LICENSE:licenses' \
   --add-data 'chromeos-app/VERSION:chromeos-app' \
   --add-data 'build/update-public-key.txt:.' \
   --add-binary 'build/bin/deno:bin' \
