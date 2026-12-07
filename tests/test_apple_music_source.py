@@ -186,6 +186,19 @@ def test_apple_album_mode_not_reset_by_source_switch():
     assert 'const target=(kind==="track"||kind==="song"||(apple&&kind==="album"&&u.searchParams.has("i")))?"single":kind;' in ui
 
 
+def test_v070_desktop_versions_and_stable_ui_label():
+    """All platforms must publish a new tag; never overwrite stable v0.6.2."""
+    root = Path(__file__).resolve().parents[1]
+    for version_file in ("windows-app/VERSION", "mac-app/VERSION",
+                         "chromeos-app/VERSION"):
+        assert (root / version_file).read_text().strip() == "0.7.0"
+    html = (root / "static/index.html").read_text()
+    assert 'content="v0.7.0"' in html
+    assert '>v0.7.0</span>' in html
+    assert 'v0.6.2 BETA' not in html
+    assert html == (root / "index.html").read_text()
+
+
 def test_apple_music_preview_api_and_invalid_job():
     client = app.app.test_client()
     assert client.get("/api/sources").json["apple_music"] is True
