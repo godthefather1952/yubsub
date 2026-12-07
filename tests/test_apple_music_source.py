@@ -177,6 +177,15 @@ def test_verified_apple_art_tags_existing_wav_without_youtube_thumbnail(tmp_path
     assert not mm._permitted("https://is1-ssl.mzstatic.com.evil.invalid/a", "apple")
 
 
+def test_apple_album_mode_not_reset_by_source_switch():
+    """Album mode must survive Apple source selection on the hidden mode panel."""
+    from pathlib import Path
+    ui = (Path(__file__).resolve().parents[1] / "static/index.html").read_text()
+    assert 'if(!catalog && selectedMode()==="album") modeRadios[0].checked=true;' in ui
+    assert 'name="source" value="apple_music"' in ui
+    assert 'const target=(kind==="track"||kind==="song"||(apple&&kind==="album"&&u.searchParams.has("i")))?"single":kind;' in ui
+
+
 def test_apple_music_preview_api_and_invalid_job():
     client = app.app.test_client()
     assert client.get("/api/sources").json["apple_music"] is True
