@@ -70,6 +70,10 @@ def test_macos_and_chromeos_bundle_the_same_v070_interface():
     assert ui == read("index.html")
     assert ">v0.7.0</span>" in ui
     assert 'content="v0.7.0"' in ui
+    assert "b'v0.7.0'" in read("mac_app.py")
+    assert "b'v0.7.0'" in read("chromeos_app.py")
+    assert "b'v0.6.2 BETA'" not in read("mac_app.py")
+    assert "b'v0.6.2 BETA'" not in read("chromeos_app.py")
     for marker in (
         'id="format-pill-group"',
         'class="format-selection-pill"',
