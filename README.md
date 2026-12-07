@@ -1,5 +1,9 @@
 # YUBSUB — Playlist in. Audio out.
 
+## License and code signing policy
+
+Copyright © 2026 Uriah Chanda (2.wav). YUBSUB-owned source is licensed under [GPL-3.0-only](LICENSE); third-party components retain their own licenses. See [Code signing policy](CODE_SIGNING.md), [privacy disclosures](PRIVACY.md), and [third-party review](THIRD_PARTY_REVIEW.md). Free Windows signing is pending SignPath Foundation approval; macOS ad hoc signing is not Apple notarization.
+
 ## Release channels and safe fallback
 
 **Stable — v0.7.0:** Adds public Apple Music song, album and playlist link recognition
