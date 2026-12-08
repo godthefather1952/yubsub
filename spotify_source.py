@@ -187,6 +187,20 @@ def match_track(provider, track):
                 "candidates": acceptable[:5],
                 "reason": "Selected closest matching recording from available audio."}
     result = rank_matches(track, candidates)
+    if result["status"] == "missing":
+        diagnostic = getattr(provider, "last_search_diagnostics", None) or {}
+        if diagnostic.get("errors") and not diagnostic.get("raw_results"):
+            result["reason"] = "YouTube searches failed or returned no usable data"
+        elif diagnostic.get("raw_results") and not diagnostic.get("verified_candidates"):
+            result["reason"] = "Search results lacked verified track/artist credits"
+        else:
+            result["reason"] = "No YouTube recording candidates were found"
+    elif result["status"] == "rejected":
+        rejected = result.get("candidates") or []
+        if rejected:
+            reasons = rejected[0].get("reasons") or []
+            result["reason"] = ("Candidate rejected: " + ", ".join(reasons[:3])
+                                if reasons else "Candidates failed recording confidence checks")
     if result["status"] == "review" and result.get("best"):
         # Product behavior: choose the highest-ranked compatible recording,
         # instead of prompting the user about close scores. The underlying
