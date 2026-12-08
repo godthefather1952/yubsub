@@ -201,8 +201,11 @@ def match_track(provider, track):
             reasons = rejected[0].get("reasons") or []
             result["reason"] = ("Candidate rejected: " + ", ".join(reasons[:3])
                                 if reasons else "Candidates failed recording confidence checks")
-    # Review candidates remain pending until the user selects one.
-    # Never silently upgrade an ambiguous candidate to an automatic match.
+    # Preserve previously released Spotify behavior while Apple Music
+    # ambiguous results require review instead of guessing a recording.
+    if result["status"] == "review" and track.get("metadata_source") != "apple-public":
+        result["status"] = "auto"
+        result["reason"] = "Selected highest-ranked compatible recording."
     return result
 
 
