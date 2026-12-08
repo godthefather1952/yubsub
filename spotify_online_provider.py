@@ -391,9 +391,9 @@ class YoutubeMatchProvider:
             playlistend=count, socket_timeout=18,
         )
         self.eligible_ids.clear()
-        output, seen = [], set()
+        output, seen, unresolved = [], set(), []
         self.last_search_diagnostics = {"queries": 0, "raw_results": 0, "verified_candidates": 0,
-                                        "errors": 0}
+                                        "errors": 0, "detail_checks": 0}
         with yt_dlp.YoutubeDL(options) as downloader:
             for query in queries:
                 self.last_search_diagnostics["queries"] += 1
@@ -411,10 +411,36 @@ class YoutubeMatchProvider:
                         seen.add(parsed["id"])
                         output.append(parsed)
                         self.eligible_ids.add(parsed["id"])
+                    elif not parsed and isinstance(raw, dict) and _VIDEO_ID.fullmatch(str(raw.get("id") or "")):
+                        unresolved.append(raw["id"])
                     if len(output) >= min(40, max_candidates):
                         break
                 if len(output) >= min(40, max_candidates):
                     break
+            # Flat YouTube search entries often omit track/artist credits. Only
+            # inspect a bounded number of individual video metadata records;
+            # never infer an artist from the search query or unrelated channel.
+            for vid in dict.fromkeys(unresolved):
+                if len(output) >= min(40, max_candidates) or self.last_search_diagnostics["detail_checks"] >= 6:
+                    break
+                self.last_search_diagnostics["detail_checks"] += 1
+                try:
+                    detail = downloader.extract_info(
+                        "https://www.youtube.com/watch?v=" + vid, download=False)
+                    if not isinstance(detail, dict):
+                        continue
+                    detailed = dict(detail)
+                    detailed["id"] = vid
+                    song = detailed.get("track")
+                    if song and normalize(song) == normalize(title):
+                        detailed["title"] = str(song)
+                    parsed = _youtube_candidate(detailed, artist)
+                    if parsed and parsed["id"] not in seen:
+                        seen.add(parsed["id"])
+                        output.append(parsed)
+                        self.eligible_ids.add(parsed["id"])
+                except Exception:
+                    self.last_search_diagnostics["errors"] += 1
         self.last_search_diagnostics["verified_candidates"] = len(output)
         return output
 
