@@ -391,6 +391,8 @@ def run_spotify_job(job, provider_factory=None):
                         backend.app.logger.warning("Audio tagging failed: %s", exc)
                 else:
                     art_report["reason"] = "Metadata tagging disabled"
+                with backend.LOCK:
+                    job["review"].pop(str(index), None)
                 ready.append(output)
                 # An intentionally untagged export has no failed cover attempt.
                 # Record missing art only when artwork was actually requested.
@@ -432,7 +434,8 @@ def run_spotify_job(job, provider_factory=None):
                             continue
                         if member.file_size > max_track:
                             raise ValueError("Existing archive track exceeds the size limit")
-                        bundle.writestr(member.filename, prior.read(member), compress_type=zipfile.ZIP_STORED)
+                        with prior.open(member, "r") as existing, bundle.open(member.filename, "w", force_zip64=True) as target:
+                            shutil.copyfileobj(existing, target, length=1024 * 1024)
             for path in ready:
                 backend.check_cancel(job)
                 bundle.write(path, path.name)
