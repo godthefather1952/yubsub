@@ -58,7 +58,8 @@ def test_alternate_search_finds_independent_track(monkeypatch):
     assert results[0]["artist"] == "Winter Signals"
     assert len(attempts) == 3
     assert provider.last_search_diagnostics == {
-        "queries": 3, "raw_results": 1, "verified_candidates": 1, "errors": 0}
+        "queries": 3, "raw_results": 1, "verified_candidates": 1, "errors": 0,
+        "detail_checks": 0}
 
 
 def test_search_failure_does_not_prevent_fallback(monkeypatch):
