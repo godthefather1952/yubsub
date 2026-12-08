@@ -85,6 +85,12 @@ def test_review_choices_are_not_silently_accepted():
 
 
 def test_retry_endpoint_rejects_unoffered_recordings(monkeypatch, tmp_path):
+    class StubThread:
+        def __init__(self, target, args, daemon):
+            self.target, self.args = target, args
+        def start(self):
+            pass
+    monkeypatch.setattr(app.threading, "Thread", StubThread)
     original = job(tmp_path / "original")
     original.update(id="a" * 32, status="complete", title="Test Holiday Mix",
                     failed_indices=[2], entries=catalog()["tracks"],
@@ -105,7 +111,6 @@ def test_retry_endpoint_rejects_unoffered_recordings(monkeypatch, tmp_path):
     assert invalid.status_code == 400
     valid = client.post("/api/jobs", json={**base, "match_overrides": {"2": AMBIGUOUS}})
     assert valid.status_code == 202, valid.json
-    # The background worker is not part of this endpoint validation assertion.
     spawned = valid.json["id"]
     assert app.JOBS[spawned]["match_overrides"] == {"2": AMBIGUOUS}
     app.JOBS[spawned]["stop"].set()
