@@ -15,6 +15,7 @@ import spotify_source as spotify
 ALBUM = "https://music.apple.com/us/album/lover/1468058165"
 SONG = ALBUM + "?i=1468058169"
 PLAYLIST = "https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"
+HYPHENATED_PLAYLIST = "https://music.apple.com/de/playlist/christmas-lofi-beats-xmas-winter-holidays-a-lofi-christmas/pl.u-GgA5YbBto9xylxj"
 
 
 def _itunes(track_id, title="First Song", artist="Artist One", album="Test Album"):
@@ -35,6 +36,7 @@ def test_apple_music_url_classification_and_security():
     assert apple.apple_music_url(SONG) == (SONG, "single")
     assert apple.apple_music_url(ALBUM) == (ALBUM, "album")
     assert apple.apple_music_url(PLAYLIST) == (PLAYLIST, "playlist")
+    assert apple.apple_music_url(HYPHENATED_PLAYLIST) == (HYPHENATED_PLAYLIST, "playlist")
     assert apple.apple_music_url("https://music.apple.com/GB/song/example/1234567890") == (
         "https://music.apple.com/gb/song/example/1234567890", "single")
     for bad in (
