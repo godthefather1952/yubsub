@@ -482,7 +482,33 @@ def start():
         return jsonify(error="Choose MP3, FLAC or WAV output format."), 400
     if not isinstance(data.get("metadata", True), bool):
         return jsonify(error="Invalid metadata setting."), 400
-    quality = str(data.get("quality", "192"))
+    # A retry is valid only for a completed catalog job whose ZIP still exists.
+    retry_from = data.get("retry_from")
+    prior = None
+    overrides = data.get("match_overrides", {})
+    if not isinstance(overrides, dict) or len(overrides) > MAX_TRACKS:
+        return jsonify(error="Invalid reviewed recording selections."), 400
+    if retry_from is not None:
+        if source not in ("apple_music", "spotify") or not isinstance(retry_from, str) or not re.fullmatch(r"[a-f0-9]{32}", retry_from):
+            return jsonify(error="Invalid retry source."), 400
+        with LOCK:
+            prior = JOBS.get(retry_from)
+            if (not prior or prior.get("status") != "complete"
+                    or prior.get("source") != source or prior.get("url") != url
+                    or prior.get("format") != audio_format or prior.get("mode") != mode
+                    or not prior.get("failed_indices") or not prior.get("entries")
+                    or not prior.get("archive") or not Path(prior["archive"]).is_file()):
+                return jsonify(error="Original playlist job is unavailable or expired."), 409
+            allowed = prior.get("review", {})
+            indices = {str(n) for n in prior["failed_indices"]}
+            for key, value in overrides.items():
+                row = allowed.get(key) if key in indices else None
+                if (not row or not isinstance(value, str)
+                        or not any(c["id"] == value for c in row["candidates"])):
+                    return jsonify(error="Recording selection was not offered for review."), 400
+    elif overrides and source == "apple_music":
+        return jsonify(error="Review choices require a completed playlist job."), 400
+        quality = str(data.get("quality", "192"))
     if audio_format == "mp3" and quality not in {"128", "192", "256", "320"}:
         return jsonify(error="Invalid MP3 bitrate."), 400
     with LOCK:
@@ -490,7 +516,7 @@ def start():
             return jsonify(error="Converter is busy. Try again shortly."), 429
         jid = uuid.uuid4().hex
         job = dict(id=jid, source=source, mode=mode, format=audio_format, url=url, quality=quality,
-                   match_overrides=raw_overrides if source == "spotify" else {},
+                   match_overrides=overrides if prior else (raw_overrides if source == "spotify" else {}), retry_from=prior,
                    metadata=data.get("metadata", True), tagged=[], artwork=[], directory=tempfile.mkdtemp(prefix="yubsub_"),
                    stop=threading.Event(), status="queued", title="", current="",
                    total=0, done=0, succeeded=0, track_percent=0, failed=[],
@@ -514,6 +540,10 @@ def status(jid):
         response = {key: job[key] for key in fields}
         response["format"] = job.get("format", "mp3")
         response["source"] = job.get("source", "youtube")
+        response["review"] = list(job.get("review", {}).values()) if job["status"] in FINAL else []
+        response["retry_available"] = bool(
+            job["status"] == "complete" and job.get("failed_indices")
+            and job.get("archive") and Path(job["archive"]).is_file())
         tagged = job.get("tagged", [])
         response["metadata"] = job.get("metadata", True)
         response["tagged_count"] = len(tagged)
