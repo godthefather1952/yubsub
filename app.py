@@ -460,12 +460,12 @@ def start():
         if spotify_local_only() and not local_source_request():
             return jsonify(error="Local music libraries are only accessible from this computer."), 403
         raw_overrides = data.get("match_overrides", {})
-        if (not isinstance(raw_overrides, dict) or len(raw_overrides) > MAX_TRACKS or
+        if (not data.get("retry_from") and (not isinstance(raw_overrides, dict) or len(raw_overrides) > MAX_TRACKS or
                 any(not isinstance(k, str) or not spotify_url(k) or
                     spotify_url(k)[1] != "single" or
                     not isinstance(v, str) or
                     not re.fullmatch(r"[A-Za-z0-9._:-]{1,160}", v)
-                    for k, v in raw_overrides.items())):
+                    for k, v in raw_overrides.items()))):
             return jsonify(error="Invalid reviewed recording selection."), 400
         url = match[0]
     else:
