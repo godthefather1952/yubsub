@@ -21,7 +21,7 @@ _APPLE_HOST = "music.apple.com"
 _MAX_HTML = 5 * 1024 * 1024
 _MAX_JSON = 2 * 1024 * 1024
 _ID = re.compile(r"\d{4,20}\Z")
-_PLAYLIST_ID = re.compile(r"(?:pl|p)\.[A-Za-z0-9]+\Z")
+_PLAYLIST_ID = re.compile(r"(?:pl|p)\.[A-Za-z0-9_-]+\Z")
 _COUNTRY = re.compile(r"[a-zA-Z]{2}\Z")
 
 
