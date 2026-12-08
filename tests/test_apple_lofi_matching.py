@@ -85,3 +85,54 @@ def test_search_failure_does_not_prevent_fallback(monkeypatch):
     assert len(provider.search_candidates(
         {"title": "Glitter", "artist": "Winter Signals"}, 15)) == 1
     assert provider.last_search_diagnostics["errors"] == 1
+
+
+def test_flat_search_missing_artist_uses_bounded_video_metadata(monkeypatch):
+    import spotify_online_provider as online
+    import app
+
+    detail_urls = []
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *_):
+            return False
+        def extract_info(self, query, download=False):
+            if query.startswith("ytsearch"):
+                return {"entries": [{"id": "AbCdEfGhI12", "title": "Glitter",
+                                     "channel": "Mixed Chill Channel"}]}
+            detail_urls.append(query)
+            return {"id": "AbCdEfGhI12", "title": "Glitter",
+                    "artist": "Winter Signals", "track": "Glitter",
+                    "duration": 182, "channel": "Mixed Chill Channel"}
+
+    monkeypatch.setattr(online.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    monkeypatch.setattr(app, "yt_options", lambda **kwargs: kwargs)
+    provider = YoutubeMatchProvider()
+    results = provider.search_candidates({"title": "Glitter", "artist": "Winter Signals"}, 15)
+    assert [row["id"] for row in results] == ["yt:AbCdEfGhI12"]
+    assert detail_urls == ["https://www.youtube.com/watch?v=AbCdEfGhI12"]
+    assert provider.last_search_diagnostics["detail_checks"] == 1
+
+
+def test_detailed_search_without_artist_evidence_still_fails_closed(monkeypatch):
+    import spotify_online_provider as online
+    import app
+
+    class FakeYoutubeDL:
+        def __init__(self, options): pass
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def extract_info(self, query, download=False):
+            if query.startswith("ytsearch"):
+                return {"entries": [{"id": "AbCdEfGhI12",
+                                     "title": "Winter Playlist", "channel": "Other Channel"}]}
+            return {"id": "AbCdEfGhI12", "title": "Winter Playlist",
+                    "channel": "Other Channel", "duration": 182}
+
+    monkeypatch.setattr(online.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    monkeypatch.setattr(app, "yt_options", lambda **kwargs: kwargs)
+    provider = YoutubeMatchProvider()
+    assert provider.search_candidates({"title": "Glitter", "artist": "Winter Signals"}, 15) == []
