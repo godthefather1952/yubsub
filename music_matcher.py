@@ -162,6 +162,7 @@ def grade(reference, candidate):
         "isrc_exact": exact_isrc, "duration_gap": gap,
         "title_similarity": round(ts, 3), "artist_similarity": round(ars, 3),
         "artist_known": bool(artist_a and artist_b), "quality_rank": quality,
+        "review_only": bool(candidate.get("review_only")),
     }
 
 
@@ -194,10 +195,11 @@ def rank_matches(reference, candidates, limit=5):
     evidence = best["artist_known"] and (
         (best["duration_gap"] is not None and best["duration_gap"] <= 3.5)
         or (best["isrc_exact"] and best["duration_gap"] is None))
-    if best["score"] >= AUTO and evidence and margin >= 8:
+    if not best.get("review_only") and best["score"] >= AUTO and evidence and margin >= 8:
         status, reason = "auto", "Strong unambiguous recording match"
     elif best["score"] >= REVIEW:
-        status, reason = "review", "Manual confirmation required"
+        status, reason = "review", ("Verify YouTube Music recording before download"
+                                    if best.get("review_only") else "Manual confirmation required")
     else:
         status, reason = "rejected", "No candidate reached the review threshold"
     return {"status": status, "confidence": best["score"], "margin": margin,
