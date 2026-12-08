@@ -224,6 +224,8 @@
             <div class="resultfoot"><span id="percent">0%</span><button type="button" class="cancel" id="cancel">CANCEL JOB</button></div>
             <a id="download" class="download" href="#" hidden><span id="download-text">↓ DOWNLOAD YOUR MP3 ZIP</span><span aria-hidden="true">↗</span></a>
             <details id="skipped" hidden><summary id="skiptitle">Skipped tracks</summary><ul id="skiplist"></ul></details>
+            <div id="review-panel" hidden style="margin-top:16px"><strong>REVIEW POSSIBLE RECORDINGS</strong><p style="font-size:12px;color:#aaa">Only choose a candidate after confirming the artist, track and version on YouTube. Unselected tracks will be searched again.</p><div id="review-choices"></div></div>
+            <button type="button" class="submit" id="retry-skipped" hidden style="margin-top:14px">RETRY SKIPPED TRACKS ↗</button>
             <details id="missing-artwork" hidden><summary id="missing-artwork-title">Missing artwork</summary><ul id="missing-artwork-list"></ul></details>
           </div>
           <div class="error" id="error" role="alert" hidden></div>
@@ -255,6 +257,8 @@
       const apiUrl = path => API_ROOT + path;
       let jobId = null, pollTimer = null, busy = false, retries = 0, jobMode = "playlist", jobFormat = "mp3", jobSource = "youtube";
       let spotifyAvailable = false, appleMusicAvailable = false;
+      let completedJobId = null;
+      let reviewedChoices = Object.create(null);
       let spotifySelections = Object.create(null);
       let spotifyPreviewLink = "", spotifyPreviewData = null, spotifyPreviewPromise = null, previewingSpotify = false;
       const sourceRadios = Array.from(document.querySelectorAll('input[name="source"]'));
@@ -324,10 +328,49 @@
       const clearError = () => { el("error").hidden = true; el("error").textContent = ""; };
       const meter = value => { const n = Math.max(0,Math.min(100,Math.round(value))); el("fill").style.width = n + "%"; el("percent").textContent = n + "%"; el("progress").setAttribute("aria-valuenow",String(n)); };
       const end = () => { busy=false; el("go").disabled=false; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=false); updateModeUI(); el("cancel").hidden=true; };
-      const startUI = () => { el("missing-artwork").hidden=true; el("missing-artwork-list").replaceChildren(); jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobSource!=="youtube"?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
+      const startUI = () => { completedJobId=null;el("retry-skipped").hidden=true;el("review-panel").hidden=true; el("missing-artwork").hidden=true; el("missing-artwork-list").replaceChildren(); jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobSource!=="youtube"?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
       async function api(path, options) { const r=await fetch(apiUrl(path),{cache:"no-store",...options}); const data=await r.json().catch(()=>({})); if(!r.ok) throw Error(data.error||("Server returned "+r.status)); return data; }
       function skipped(items) { const list=el("skiplist"); list.replaceChildren(); if(!items||!items.length){el("skipped").hidden=true;return;} for(const message of items){const li=document.createElement("li");li.textContent=message;list.append(li);} el("skiptitle").textContent=items.length+" skipped track(s)"; el("skipped").hidden=false; }
-      function missingArtwork(items) {
+      function renderReview(items) {
+        const panel=el("review-panel"), root=el("review-choices");
+        root.replaceChildren();reviewedChoices=Object.create(null);
+        const rows=(Array.isArray(items)?items:[]).filter(row=>Array.isArray(row.candidates)&&row.candidates.length);
+        for(const row of rows){
+          const wrap=document.createElement("div");
+          wrap.style.cssText="padding:10px 0;border-bottom:1px solid #333";
+          const label=document.createElement("label");
+          label.textContent=String(row.index).padStart(3,"0")+" · "+row.title+" — "+row.artist;
+          label.style.cssText="display:block;font-size:12px;margin-bottom:7px";
+          const choices=document.createElement("select");
+          choices.style.cssText="max-width:100%;padding:10px;background:#232323;color:#fff;border:1px solid #666;border-radius:6px";
+          const blank=document.createElement("option");
+          blank.value="";blank.textContent="Search again automatically";choices.append(blank);
+          const preview=document.createElement("a");
+          preview.textContent="Preview chosen recording on YouTube";
+          preview.target="_blank";preview.rel="noopener noreferrer";
+          preview.style.cssText="display:none;margin-top:7px;color:#fbe052;font-size:12px";
+          for(const candidate of row.candidates){
+            if(!/^yt:[A-Za-z0-9_-]{11}$/.test(candidate.id))continue;
+            const opt=document.createElement("option");
+            opt.value=candidate.id;
+            opt.textContent=candidate.title+" — "+candidate.artist+" · "+candidate.score+"/100";
+            choices.append(opt);
+          }
+          choices.addEventListener("change",()=>{
+            if(choices.value){
+              reviewedChoices[String(row.index)]=choices.value;
+              preview.href="https://www.youtube.com/watch?v="+choices.value.slice(3);
+              preview.style.display="block";
+            }else{
+              delete reviewedChoices[String(row.index)];
+              preview.removeAttribute("href");preview.style.display="none";
+            }
+          });
+          wrap.append(label,choices,preview);root.append(wrap);
+        }
+        panel.hidden=root.childElementCount===0;
+      }
+            function missingArtwork(items) {
         const list = el("missing-artwork-list");
         list.replaceChildren();
         for (const item of (Array.isArray(items) ? items : [])) {
@@ -376,7 +419,10 @@
               :" · "+s.tagged_count+" tagged · "+s.official_art_count+" album covers"+(s.thumbnail_art_count?" · "+s.thumbnail_art_count+" thumbnails":"")):"")+(s.title?" · "+s.title:"");
             meter(100);
             el("download").href=apiUrl("/api/jobs/"+encodeURIComponent(jobId)+"/download");
-            el("download").hidden=false;el("system").textContent="COMPLETE";safeStore(null);end();return;
+            el("download").hidden=false;el("system").textContent="COMPLETE";
+            completedJobId=jobId;renderReview(s.review);
+            el("retry-skipped").hidden=!s.retry_available;
+            safeStore(null);end();return;
           }
           else if(s.status==="error"||s.status==="cancelled") {
             error(s.status==="cancelled"?"Conversion cancelled.":(s.error||"Conversion failed."));
@@ -541,7 +587,22 @@
           jobId=job.id;safeStore(jobId);await poll();
         }catch(e){error(e.message);el("system").textContent="READY TO RUN";end();}
       });
-      el("url").addEventListener("input",()=>{
+      el("retry-skipped").addEventListener("click",async()=>{
+        const oldJob=completedJobId;
+        if(!oldJob||busy)return;
+        const choices={...reviewedChoices};
+        startUI();
+        try{
+          const response=await api("/api/jobs",{
+            method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({source:jobSource,mode:jobMode,format:jobFormat,
+              url:el("url").value.trim(),quality:document.querySelector('input[name="quality"]:checked')?.value||"192",
+              metadata:true,retry_from:oldJob,match_overrides:choices})
+          });
+          jobId=response.id;safeStore(jobId);await poll();
+        }catch(e){error("Retry failed: "+e.message);end();}
+      });
+            el("url").addEventListener("input",()=>{
         if(busy)return;
         spotifySelections=Object.create(null);spotifyPreviewLink="";spotifyPreviewData=null;spotifyPreviewPromise=null;
         const link=el("url").value.trim();
