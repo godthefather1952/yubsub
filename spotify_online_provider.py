@@ -11,6 +11,7 @@ import re
 from threading import Lock
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import quote_plus
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -371,77 +372,125 @@ class YoutubeMatchProvider:
             raise
 
     def search_candidates(self, track, max_candidates):
-        """Use several bounded queries and preserve distinct, verified candidates.
+        """Discover via YouTube Music's Songs and Videos tabs AND regular YouTube.
 
-        Lo-fi and independent musicians often publish without an 'official audio'
-        label.  A search miss should not be mistaken for an incompatible result.
+        Preserve low-confidence YouTube Music discoveries for *manual review*,
+        never automatically infer artist identity from the user's query.
         """
-        title, artist = str(track.get("title") or "").strip(), str(track.get("artist") or "").strip()
+        title = str(track.get("title") or "").strip()
+        artist = str(track.get("artist") or "").strip()
         if not title:
             return []
-        queries = list(dict.fromkeys(q for q in (
-            (artist + " " + title + " official audio").strip(),
-            (artist + " " + title).strip(),
-            (title + " " + artist + " topic").strip() if artist else "",
-        ) if q))
+        terms = (artist + " " + title).strip()
+        searches = [
+            ("music_songs", "https://music.youtube.com/search?q=" + quote_plus(terms) + "#songs"),
+            ("music_videos", "https://music.youtube.com/search?q=" + quote_plus(terms) + "#videos"),
+            ("youtube", "ytsearch15:" + terms),
+            ("youtube", "ytsearch15:" + terms + " official audio"),
+            ("youtube", "ytsearch15:" + title + " " + artist + " topic"),
+        ]
         from app import yt_options
-        count = min(_MAX_SEARCH, max(1, int(max_candidates)))
-        options = yt_options(
-            skip_download=True, extract_flat="in_playlist", ignoreerrors=True,
-            playlistend=count, socket_timeout=18,
-        )
+        options = yt_options(skip_download=True, extract_flat="in_playlist",
+                             ignoreerrors=True, playlistend=20, socket_timeout=18)
         self.eligible_ids.clear()
+        diagnostics = {"queries": 0, "raw_results": 0,
+                       "verified_candidates": 0, "errors": 0,
+                       "detail_checks": 0, "music_results": 0,
+                       "review_candidates": 0}
         output, seen, unresolved = [], set(), []
-        self.last_search_diagnostics = {"queries": 0, "raw_results": 0, "verified_candidates": 0,
-                                        "errors": 0, "detail_checks": 0}
-        with yt_dlp.YoutubeDL(options) as downloader:
-            for query in queries:
-                self.last_search_diagnostics["queries"] += 1
+        cap = min(40, max(1, int(max_candidates)))
+
+        def consider(raw, from_music=False):
+            if not isinstance(raw, dict):
+                return None
+            vid = raw.get("id")
+            if not isinstance(vid, str) or not _VIDEO_ID.fullmatch(vid):
+                return None
+            verified = _youtube_candidate(raw, artist)
+            if verified:
+                return verified
+            # Music discovery is evidence that a video might be the recording,
+            # not proof of performer. Offer high-title-confidence matches for
+            # manual selection only, never automatic download.
+            if not from_music or not artist:
+                return None
+            raw_title = str(raw.get("track") or raw.get("title") or "")
+            title_key = base_title(title)
+            clean_title, _ = _clean_youtube_title(raw_title, artist)
+            if max(similar(title_key, base_title(clean_title)),
+                   similar(title_key, base_title(raw_title))) < .90:
+                return None
+            duration = raw.get("duration")
+            try:
+                duration_ms = round(float(duration) * 1000) if duration is not None else None
+            except (ValueError, TypeError, OverflowError):
+                duration_ms = None
+            original_ms = track.get("duration_ms")
+            if duration_ms and original_ms:
                 try:
-                    listing = downloader.extract_info(
-                        "ytsearch" + str(count) + ":" + query, download=False)
+                    if abs(duration_ms - int(original_ms)) > max(12000, int(original_ms) * .06):
+                        return None
+                except (ValueError, TypeError):
+                    pass
+            return {"id": "yt:" + vid, "title": clean_title[:230],
+                    "artist": artist[:230], "album": "", "duration_ms": duration_ms,
+                    "source": "YouTube Music", "review_only": True}
+
+        with yt_dlp.YoutubeDL(options) as downloader:
+            for kind, query in searches:
+                diagnostics["queries"] += 1
+                try:
+                    listing = downloader.extract_info(query, download=False)
                 except Exception:
-                    self.last_search_diagnostics["errors"] += 1
+                    diagnostics["errors"] += 1
                     continue
-                results = listing.get("entries") if isinstance(listing, dict) else None
-                for raw in results or []:
-                    self.last_search_diagnostics["raw_results"] += 1
-                    parsed = _youtube_candidate(raw, artist)
-                    if parsed and parsed["id"] not in seen:
-                        seen.add(parsed["id"])
-                        output.append(parsed)
-                        self.eligible_ids.add(parsed["id"])
-                    elif not parsed and isinstance(raw, dict) and _VIDEO_ID.fullmatch(str(raw.get("id") or "")):
-                        unresolved.append(raw["id"])
-                    if len(output) >= min(40, max_candidates):
+                rows = listing.get("entries") if isinstance(listing, dict) else None
+                for raw in rows or []:
+                    diagnostics["raw_results"] += 1
+                    if kind.startswith("music"):
+                        diagnostics["music_results"] += 1
+                    candidate = consider(raw, kind.startswith("music"))
+                    if candidate and candidate["id"] not in seen:
+                        seen.add(candidate["id"])
+                        output.append(candidate)
+                        self.eligible_ids.add(candidate["id"])
+                    elif isinstance(raw, dict) and _VIDEO_ID.fullmatch(str(raw.get("id") or "")):
+                        # Rank likely song hits instead of only looking at
+                        # whichever six happen to appear first in the search.
+                        proposed = str(raw.get("title") or "")
+                        score = max(similar(base_title(title), base_title(proposed)),
+                                    .95 if base_title(title) in base_title(proposed)
+                                    and base_title(title) else 0)
+                        unresolved.append((score, raw["id"], kind.startswith("music")))
+                    if len(output) >= cap:
                         break
-                if len(output) >= min(40, max_candidates):
+                if len(output) >= cap:
                     break
-            # Flat YouTube search entries often omit track/artist credits. Only
-            # inspect a bounded number of individual video metadata records;
-            # never infer an artist from the search query or unrelated channel.
-            for vid in dict.fromkeys(unresolved):
-                if len(output) >= min(40, max_candidates) or self.last_search_diagnostics["detail_checks"] >= 6:
+            for _, vid, from_music in sorted(unresolved, reverse=True):
+                if len(output) >= cap or diagnostics["detail_checks"] >= 12:
                     break
-                self.last_search_diagnostics["detail_checks"] += 1
+                if "yt:" + vid in seen:
+                    continue
+                diagnostics["detail_checks"] += 1
                 try:
                     detail = downloader.extract_info(
                         "https://www.youtube.com/watch?v=" + vid, download=False)
                     if not isinstance(detail, dict):
                         continue
-                    detailed = dict(detail)
-                    detailed["id"] = vid
+                    detailed = dict(detail, id=vid)
                     song = detailed.get("track")
                     if song and normalize(song) == normalize(title):
                         detailed["title"] = str(song)
-                    parsed = _youtube_candidate(detailed, artist)
-                    if parsed and parsed["id"] not in seen:
-                        seen.add(parsed["id"])
-                        output.append(parsed)
-                        self.eligible_ids.add(parsed["id"])
+                    candidate = consider(detailed, from_music)
+                    if candidate and candidate["id"] not in seen:
+                        seen.add(candidate["id"])
+                        output.append(candidate)
+                        self.eligible_ids.add(candidate["id"])
                 except Exception:
-                    self.last_search_diagnostics["errors"] += 1
-        self.last_search_diagnostics["verified_candidates"] = len(output)
+                    diagnostics["errors"] += 1
+        diagnostics["verified_candidates"] = len(output)
+        diagnostics["review_candidates"] = sum(bool(x.get("review_only")) for x in output)
+        self.last_search_diagnostics = diagnostics
         return output
 
     def fetch_candidate(self, candidate_id, destination, stopped):
