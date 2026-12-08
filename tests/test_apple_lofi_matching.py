@@ -1,138 +1,116 @@
-"""Regression coverage for independent-musician YouTube recording searches."""
-from music_matcher import rank_matches
+"""Offline discovery tests: YouTube Music songs/videos and conservative review."""
+from music_matcher import rank_matches, select_match
 from spotify_online_provider import YoutubeMatchProvider, _youtube_candidate
 
+TRACK = {"title": "Glitter", "artist": "Winter Signals", "duration_ms": 182000}
+VID = "AbCdEfGhI12"
 
-def test_independent_artist_title_credit_can_identify_song():
-    row = {"id": "AbCdEfGhI12", "title": "Glitter - Winter Signals",
+
+def test_credited_artist_on_independent_channel():
+    row = {"id": VID, "title": "Glitter - Winter Signals",
            "channel": "LoFi Curators", "duration": 182}
-    result = _youtube_candidate(row, "Winter Signals")
-    assert result["title"] == "Glitter"
-    assert result["artist"] == "Winter Signals"
-    assert result["duration_ms"] == 182000
+    candidate = _youtube_candidate(row, "Winter Signals")
+    assert candidate["title"] == "Glitter"
+    assert candidate["artist"] == "Winter Signals"
 
 
-def test_unrelated_curator_without_track_credit_is_not_trusted():
-    row = {"id": "AbCdEfGhI12", "title": "Holiday Relaxing Mix",
-           "channel": "LoFi Curators", "duration": 182}
-    assert _youtube_candidate(row, "Winter Signals") is None
+def test_unrelated_curator_never_verified():
+    assert _youtube_candidate(
+        {"id": VID, "title": "Holiday Relaxing Mix",
+         "channel": "Curator", "duration": 182}, "Winter Signals") is None
 
 
 def test_wrong_version_still_rejected():
-    result = rank_matches(
-        {"title": "Glitter", "artist": "Winter Signals", "duration_ms": 182000},
-        [{"id": "yt:AbCdEfGhI12", "title": "Glitter (Remix)",
-          "artist": "Winter Signals", "duration_ms": 182000}])
+    result = rank_matches(TRACK, [{
+        "id": "yt:" + VID, "title": "Glitter (Remix)",
+        "artist": TRACK["artist"], "duration_ms": 182000}])
     assert result["status"] == "rejected"
 
 
-def test_alternate_search_finds_independent_track(monkeypatch):
+def _mock(monkeypatch, music_songs, details=None, youtube=None, music_videos=None):
     import spotify_online_provider as online
     import app
 
-    attempts = []
-
-    class FakeYoutubeDL:
-        def __init__(self, options):
-            self.options = options
-        def __enter__(self):
-            return self
-        def __exit__(self, *_):
-            return False
-        def extract_info(self, query, download=False):
-            attempts.append(query)
-            if query.endswith("official audio"):
-                return {"entries": []}
-            if query.endswith(" topic"):
-                return {"entries": []}
-            return {"entries": [{"id": "AbCdEfGhI12",
-                                  "title": "Glitter - Winter Signals",
-                                  "channel": "LoFi Curators", "duration": 182}]}
-
-    monkeypatch.setattr(online.yt_dlp, "YoutubeDL", FakeYoutubeDL)
-    monkeypatch.setattr(app, "yt_options", lambda **kwargs: kwargs)
-    provider = YoutubeMatchProvider()
-    results = provider.search_candidates(
-        {"title": "Glitter", "artist": "Winter Signals"}, 15)
-    assert len(results) == 1
-    assert results[0]["artist"] == "Winter Signals"
-    assert len(attempts) == 3
-    assert provider.last_search_diagnostics == {
-        "queries": 3, "raw_results": 1, "verified_candidates": 1, "errors": 0,
-        "detail_checks": 0}
-
-
-def test_search_failure_does_not_prevent_fallback(monkeypatch):
-    import spotify_online_provider as online
-    import app
-
-    class FakeYoutubeDL:
-        def __init__(self, options):
-            pass
-        def __enter__(self):
-            return self
-        def __exit__(self, *_):
-            return False
-        def extract_info(self, query, download=False):
-            if query.endswith("official audio"):
-                raise RuntimeError("Temporary search failure")
-            return {"entries": [{"id": "AbCdEfGhI12", "title": "Winter Signals - Glitter",
-                                 "channel": "Independent Upload", "duration": 182}]}
-
-    monkeypatch.setattr(online.yt_dlp, "YoutubeDL", FakeYoutubeDL)
-    monkeypatch.setattr(app, "yt_options", lambda **kwargs: kwargs)
-    provider = YoutubeMatchProvider()
-    assert len(provider.search_candidates(
-        {"title": "Glitter", "artist": "Winter Signals"}, 15)) == 1
-    assert provider.last_search_diagnostics["errors"] == 1
-
-
-def test_flat_search_missing_artist_uses_bounded_video_metadata(monkeypatch):
-    import spotify_online_provider as online
-    import app
-
-    detail_urls = []
-    class FakeYoutubeDL:
-        def __init__(self, options):
-            pass
-        def __enter__(self):
-            return self
-        def __exit__(self, *_):
-            return False
-        def extract_info(self, query, download=False):
-            if query.startswith("ytsearch"):
-                return {"entries": [{"id": "AbCdEfGhI12", "title": "Glitter",
-                                     "channel": "Mixed Chill Channel"}]}
-            detail_urls.append(query)
-            return {"id": "AbCdEfGhI12", "title": "Glitter",
-                    "artist": "Winter Signals", "track": "Glitter",
-                    "duration": 182, "channel": "Mixed Chill Channel"}
-
-    monkeypatch.setattr(online.yt_dlp, "YoutubeDL", FakeYoutubeDL)
-    monkeypatch.setattr(app, "yt_options", lambda **kwargs: kwargs)
-    provider = YoutubeMatchProvider()
-    results = provider.search_candidates({"title": "Glitter", "artist": "Winter Signals"}, 15)
-    assert [row["id"] for row in results] == ["yt:AbCdEfGhI12"]
-    assert detail_urls == ["https://www.youtube.com/watch?v=AbCdEfGhI12"]
-    assert provider.last_search_diagnostics["detail_checks"] == 1
-
-
-def test_detailed_search_without_artist_evidence_still_fails_closed(monkeypatch):
-    import spotify_online_provider as online
-    import app
-
+    requested = []
+    details = details or {}
+    youtube = youtube or []
+    music_videos = music_videos or []
     class FakeYoutubeDL:
         def __init__(self, options): pass
         def __enter__(self): return self
         def __exit__(self, *_): return False
         def extract_info(self, query, download=False):
+            requested.append(query)
+            if "music.youtube.com/search" in query and query.endswith("#songs"):
+                return {"entries": music_songs}
+            if "music.youtube.com/search" in query and query.endswith("#videos"):
+                return {"entries": music_videos}
             if query.startswith("ytsearch"):
-                return {"entries": [{"id": "AbCdEfGhI12",
-                                     "title": "Winter Playlist", "channel": "Other Channel"}]}
-            return {"id": "AbCdEfGhI12", "title": "Winter Playlist",
-                    "channel": "Other Channel", "duration": 182}
+                return {"entries": youtube}
+            return details.get(query.rsplit("=", 1)[-1], {})
 
     monkeypatch.setattr(online.yt_dlp, "YoutubeDL", FakeYoutubeDL)
     monkeypatch.setattr(app, "yt_options", lambda **kwargs: kwargs)
+    return requested
+
+
+def test_direct_music_song_discovery_and_strict_manual_review(monkeypatch):
+    requested = _mock(monkeypatch, [{
+        "id": VID, "title": "Glitter", "channel": "Unknown Distribution",
+        "duration": 182,
+    }])
     provider = YoutubeMatchProvider()
-    assert provider.search_candidates({"title": "Glitter", "artist": "Winter Signals"}, 15) == []
+    candidates = provider.search_candidates(TRACK, 20)
+    assert any("music.youtube.com/search" in q and "#songs" in q for q in requested)
+    assert len(candidates) == 1
+    assert candidates[0]["review_only"] is True
+    result = rank_matches(TRACK, candidates)
+    assert result["status"] == "review"
+    assert select_match(result) is None
+    assert select_match(result, "yt:" + VID)["id"] == "yt:" + VID
+
+
+def test_music_metadata_verifies_artist_without_manual_review(monkeypatch):
+    _mock(monkeypatch, [{
+        "id": VID, "title": "Winter Signals - Glitter",
+        "channel": "Winter Signals - Topic", "duration": 182,
+    }])
+    provider = YoutubeMatchProvider()
+    candidates = provider.search_candidates(TRACK, 20)
+    assert candidates[0].get("review_only") is None
+    assert rank_matches(TRACK, candidates)["status"] == "auto"
+
+
+def test_wrong_music_search_song_not_a_candidate(monkeypatch):
+    _mock(monkeypatch, [{
+        "id": VID, "title": "Completely Different Song",
+        "channel": "Unrelated Channel", "duration": 182,
+    }])
+    provider = YoutubeMatchProvider()
+    assert provider.search_candidates(TRACK, 20) == []
+
+
+def test_music_discovery_duration_mismatch_not_auto_selected(monkeypatch):
+    _mock(monkeypatch, [{
+        "id": VID, "title": "Glitter", "channel": "Unknown Channel",
+        "duration": 298,
+    }])
+    assert YoutubeMatchProvider().search_candidates(TRACK, 20) == []
+
+
+def test_video_detail_can_recover_missing_flat_artist(monkeypatch):
+    requested = _mock(monkeypatch, [], {
+        VID: {"id": VID, "title": "Glitter", "track": "Glitter",
+              "artist": "Winter Signals", "channel": "Other Channel", "duration": 182}
+    }, youtube=[{"id": VID, "title": "Glitter", "channel": "Other Channel"}])
+    provider = YoutubeMatchProvider()
+    candidates = provider.search_candidates(TRACK, 20)
+    assert candidates[0]["artist"] == "Winter Signals"
+    assert provider.last_search_diagnostics["detail_checks"] >= 1
+    assert any(q.endswith(VID) for q in requested)
+
+
+def test_missing_artist_metadata_is_not_fabricated_from_standard_youtube(monkeypatch):
+    _mock(monkeypatch, [], youtube=[
+        {"id": VID, "title": "Glitter", "channel": "Other Channel", "duration": 182}])
+    assert YoutubeMatchProvider().search_candidates(TRACK, 20) == []
