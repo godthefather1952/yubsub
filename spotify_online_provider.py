@@ -211,14 +211,20 @@ def _oembed(canonical):
 
 
 def _clean_youtube_title(title, reference_artist):
-    title = str(title or "").strip()
-    title = _LABELS.sub("", title).strip()
-    # "Artist - Title (Official Audio)" => "Title". Keep live/remix
-    # suffixes, which the version checker must explicitly validate.
+    """Identify a credited artist from common YouTube title conventions.
+
+    The uploader name alone is never proof of the recording artist.
+    Support both Artist - Song and Song - Artist without taking another
+    artist's upload as the desired recording.
+    """
+    title = _LABELS.sub("", str(title or "").strip()).strip()
     splits = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
-    if len(splits) == 2 and (
-            not reference_artist or normalize(splits[0]) == normalize(reference_artist)):
-        return splits[1], splits[0]
+    if len(splits) == 2 and reference_artist:
+        artist_key = normalize(reference_artist)
+        if normalize(splits[0]) == artist_key:
+            return splits[1], splits[0]
+        if normalize(splits[1]) == artist_key:
+            return splits[0], splits[1]
     return title, ""
 
 
@@ -242,7 +248,8 @@ def _youtube_candidate(raw, artist):
         trusted_artist = artist
     elif not artist and channel.endswith(" - Topic") and channel_artist:
         trusted_artist = channel_artist
-    # Do not fabricate an artist identity from an unrelated uploader channel.
+    # Never infer the desired performer merely because a search query
+    # mentioned their name; uploads without matching evidence are excluded.
     if not trusted_artist:
         return None
     duration = raw.get("duration")
@@ -364,28 +371,51 @@ class YoutubeMatchProvider:
             raise
 
     def search_candidates(self, track, max_candidates):
-        title, artist = str(track.get("title") or ""), str(track.get("artist") or "")
+        """Use several bounded queries and preserve distinct, verified candidates.
+
+        Lo-fi and independent musicians often publish without an 'official audio'
+        label.  A search miss should not be mistaken for an incompatible result.
+        """
+        title, artist = str(track.get("title") or "").strip(), str(track.get("artist") or "").strip()
         if not title:
             return []
-        query = (artist + " " + title + " official audio").strip()
+        queries = list(dict.fromkeys(q for q in (
+            (artist + " " + title + " official audio").strip(),
+            (artist + " " + title).strip(),
+            (title + " " + artist + " topic").strip() if artist else "",
+        ) if q))
         from app import yt_options
+        count = min(_MAX_SEARCH, max(1, int(max_candidates)))
         options = yt_options(
             skip_download=True, extract_flat="in_playlist", ignoreerrors=True,
-            playlistend=min(_MAX_SEARCH, max_candidates),
-            socket_timeout=18,
+            playlistend=count, socket_timeout=18,
         )
         self.eligible_ids.clear()
+        output, seen = [], set()
+        self.last_search_diagnostics = {"queries": 0, "raw_results": 0, "verified_candidates": 0,
+                                        "errors": 0}
         with yt_dlp.YoutubeDL(options) as downloader:
-            listing = downloader.extract_info(
-                "ytsearch" + str(min(_MAX_SEARCH, max_candidates)) + ":" + query,
-                download=False)
-        results = listing.get("entries") if isinstance(listing, dict) else None
-        output = []
-        for raw in results or []:
-            parsed = _youtube_candidate(raw, artist)
-            if parsed:
-                output.append(parsed)
-                self.eligible_ids.add(parsed["id"])
+            for query in queries:
+                self.last_search_diagnostics["queries"] += 1
+                try:
+                    listing = downloader.extract_info(
+                        "ytsearch" + str(count) + ":" + query, download=False)
+                except Exception:
+                    self.last_search_diagnostics["errors"] += 1
+                    continue
+                results = listing.get("entries") if isinstance(listing, dict) else None
+                for raw in results or []:
+                    self.last_search_diagnostics["raw_results"] += 1
+                    parsed = _youtube_candidate(raw, artist)
+                    if parsed and parsed["id"] not in seen:
+                        seen.add(parsed["id"])
+                        output.append(parsed)
+                        self.eligible_ids.add(parsed["id"])
+                    if len(output) >= min(40, max_candidates):
+                        break
+                if len(output) >= min(40, max_candidates):
+                    break
+        self.last_search_diagnostics["verified_candidates"] = len(output)
         return output
 
     def fetch_candidate(self, candidate_id, destination, stopped):
