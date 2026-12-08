@@ -454,6 +454,13 @@ class YoutubeMatchProvider:
                         seen.add(candidate["id"])
                         output.append(candidate)
                         self.eligible_ids.add(candidate["id"])
+                    elif candidate and not candidate.get("review_only"):
+                        # A later verified artist credit upgrades a previously
+                        # unverified music result for the same video.
+                        for i, previous in enumerate(output):
+                            if previous["id"] == candidate["id"] and previous.get("review_only"):
+                                output[i] = candidate
+                                break
                     elif isinstance(raw, dict) and _VIDEO_ID.fullmatch(str(raw.get("id") or "")):
                         # Rank likely song hits instead of only looking at
                         # whichever six happen to appear first in the search.
