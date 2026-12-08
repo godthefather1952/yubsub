@@ -354,10 +354,11 @@ def run_spotify_job(job, provider_factory=None):
                 size = output.stat().st_size
                 if size > max_track:
                     raise ValueError("Track exceeded the output size limit.")
-                if total_size + size > backend.MAX_TOTAL:
+                if (total_size + size + (Path(previous["archive"]).stat().st_size if previous else 0)) > backend.MAX_TOTAL:
                     output.unlink(missing_ok=True)
                     with backend.LOCK:
                         job["failed"].append(label + ": archive size limit reached")
+                        job["failed_indices"].append(index)
                     break
                 art_report = {"title": name, "embedded": False,
                               "source": None, "reason": ""}
@@ -410,7 +411,7 @@ def run_spotify_job(job, provider_factory=None):
                 source.unlink(missing_ok=True)
                 backend.update(job, done=position + 1, track_percent=0)
         backend.check_cancel(job)
-        if not ready:
+        if not ready and previous is None:
             first = job["failed"][0] if job["failed"] else "No available audio."
             raise RuntimeError("No authorized audio tracks could be processed. " + first)
         if job["mode"] == "single":
@@ -446,6 +447,8 @@ def run_spotify_job(job, provider_factory=None):
                     item["title"] + ": " + item["reason"] for item in missing) + "\n")
         for path in ready:
             path.unlink(missing_ok=True)
+        if previous is not None:
+            backend.update(job, succeeded=previous.get("succeeded", 0) + len(ready))
         backend.update(job, status="complete", archive=str(archive),
                        current="", finished=time.time(), track_percent=100)
     except InterruptedError:
