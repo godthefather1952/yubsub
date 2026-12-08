@@ -508,7 +508,7 @@ def start():
                     return jsonify(error="Recording selection was not offered for review."), 400
     elif overrides and source == "apple_music":
         return jsonify(error="Review choices require a completed playlist job."), 400
-        quality = str(data.get("quality", "192"))
+    quality = str(data.get("quality", "192"))
     if audio_format == "mp3" and quality not in {"128", "192", "256", "320"}:
         return jsonify(error="Invalid MP3 bitrate."), 400
     with LOCK:
