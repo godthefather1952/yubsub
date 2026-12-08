@@ -201,12 +201,8 @@ def match_track(provider, track):
             reasons = rejected[0].get("reasons") or []
             result["reason"] = ("Candidate rejected: " + ", ".join(reasons[:3])
                                 if reasons else "Candidates failed recording confidence checks")
-    if result["status"] == "review" and result.get("best"):
-        # Product behavior: choose the highest-ranked compatible recording,
-        # instead of prompting the user about close scores. The underlying
-        # matcher still blocks distinct artists, versions and invalid ISRCs.
-        result["status"] = "auto"
-        result["reason"] = "Selected highest-ranked compatible recording."
+    # Review candidates remain pending until the user selects one.
+    # Never silently upgrade an ambiguous candidate to an automatic match.
     return result
 
 
@@ -275,14 +271,26 @@ def run_spotify_job(job, provider_factory=None):
         parsed = (apple_music_url(job["url"]) if is_apple else spotify_url(job["url"]))
         if not parsed or parsed[1] != job["mode"]:
             raise ValueError("Music URL does not match the requested mode.")
-        raw = provider.metadata(parsed[0], backend.MAX_TRACKS)
-        result = (normalize_apple_preview(raw, parsed[0], parsed[1], backend.MAX_TRACKS)
-                  if is_apple else
-                  normalize_preview(raw, parsed[0], parsed[1], backend.MAX_TRACKS))
+        if job.get("retry_from"):
+            previous = job["retry_from"]
+            result = {"title": previous["title"], "tracks": previous["entries"]}
+        else:
+            raw = provider.metadata(parsed[0], backend.MAX_TRACKS)
+            result = (normalize_apple_preview(raw, parsed[0], parsed[1], backend.MAX_TRACKS)
+                      if is_apple else
+                      normalize_preview(raw, parsed[0], parsed[1], backend.MAX_TRACKS))
         entries = result["tracks"]
         choices = job.get("match_overrides", {})
+        retry_from = job.get("retry_from")
+        previous = retry_from if isinstance(retry_from, dict) else None
+        if previous is not None:
+            entries = previous["entries"]
+            indices = list(previous["failed_indices"])
+        else:
+            indices = list(range(1, len(entries) + 1))
         title = backend.safe_name(result["title"], "Spotify collection")
-        backend.update(job, status="downloading", title=title, total=len(entries))
+        backend.update(job, status="downloading", title=title, total=len(indices),
+                       entries=entries, failed_indices=[], review={})
         # Fetch one album/cover per unique Spotify track in parallel while
         # downloading. All futures are eventually consumed; unlike the old
         # 48-second global timeout, song #100 is never silently left unresolved.
@@ -294,11 +302,12 @@ def run_spotify_job(job, provider_factory=None):
                              for row in {row["url"]: row for row in entries}.values()}
         ready = []
         total_size = 0
-        for index, track in enumerate(entries, 1):
+        for position, index in enumerate(indices):
+            track = entries[index - 1]
             backend.check_cancel(job)
             name = backend.safe_name(track["title"], "Track " + str(index))
             label = name if job["mode"] == "single" else f"{index:03d} - {name}"
-            backend.update(job, done=index - 1, current=name, track_percent=0)
+            backend.update(job, done=position, current=name, track_percent=0)
             source = folder / (label + ".source")
             output = folder / (label + "." + audio_format)
             try:
@@ -319,7 +328,18 @@ def run_spotify_job(job, provider_factory=None):
                     backend.update(job, current=name)
                 ranked = match_track(provider, track)
                 backend.check_cancel(job)
-                selected = select_match(ranked)
+                if ranked.get("status") == "review":
+                    options = [dict(id=row["id"], title=row["title"], artist=row["artist"],
+                                    score=row["score"]) for row in ranked.get("candidates", [])
+                               if not row.get("rejected") and row.get("score", 0) >= REVIEW
+                               and str(row.get("id", "")).startswith("yt:")]
+                    if options:
+                        with backend.LOCK:
+                            job["review"][str(index)] = {"index": index,
+                                "title": track["title"], "artist": track["artist"],
+                                "candidates": options}
+                choice = choices.get(str(index))
+                selected = select_match(ranked, choice)
                 if selected is None:
                     raise ValueError("No compatible recording found: " + ranked["reason"])
                 # The match score is internal ranking data, not download
@@ -384,10 +404,11 @@ def run_spotify_job(job, provider_factory=None):
                 backend.app.logger.warning("Spotify-linked track failed: %s", exc)
                 with backend.LOCK:
                     job["failed"].append(label + ": " + backend.readable_error(exc))
+                    job["failed_indices"].append(index)
                 output.unlink(missing_ok=True)
             finally:
                 source.unlink(missing_ok=True)
-                backend.update(job, done=index, track_percent=0)
+                backend.update(job, done=position + 1, track_percent=0)
         backend.check_cancel(job)
         if not ready:
             first = job["failed"][0] if job["failed"] else "No available audio."
@@ -401,6 +422,16 @@ def run_spotify_job(job, provider_factory=None):
         archive = folder / (title + ".zip")
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED,
                              allowZip64=True) as bundle:
+            if previous is not None:
+                # Copy already successful audio without downloading or transcoding it.
+                # Keep the original archive untouched for rollback.
+                with zipfile.ZipFile(previous["archive"], "r") as prior:
+                    for member in prior.infolist():
+                        if member.is_dir() or not member.filename.lower().endswith("." + audio_format):
+                            continue
+                        if member.file_size > max_track:
+                            raise ValueError("Existing archive track exceeds the size limit")
+                        bundle.writestr(member.filename, prior.read(member), compress_type=zipfile.ZIP_STORED)
             for path in ready:
                 backend.check_cancel(job)
                 bundle.write(path, path.name)
