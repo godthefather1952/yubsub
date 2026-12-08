@@ -333,7 +333,9 @@ class AppleMusicProvider:
         return track
 
     def search_candidates(self, track, max_candidates):
-        return self._source.search_candidates(track, max_candidates)
+        candidates = self._source.search_candidates(track, max_candidates)
+        self.last_search_diagnostics = getattr(self._source, "last_search_diagnostics", None)
+        return candidates
 
     def fetch_candidate(self, candidate_id, destination, stopped):
         return self._source.fetch_candidate(candidate_id, destination, stopped)
