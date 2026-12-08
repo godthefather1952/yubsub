@@ -347,8 +347,12 @@ def reaper():
     while True:
         time.sleep(60)
         with LOCK:
+            # A retry must retain its source ZIP until the new job finishes.
+            referenced = {id(j.get("retry_from")) for j in JOBS.values()
+                          if j.get("retry_from") and j["status"] not in FINAL}
             expired = [jid for jid, j in JOBS.items()
-                       if j["finished"] and time.time() - j["finished"] > 1800]
+                       if j["finished"] and time.time() - j["finished"] > 1800
+                       and id(j) not in referenced]
             for jid in expired:
                 shutil.rmtree(JOBS[jid]["directory"], ignore_errors=True)
                 del JOBS[jid]
