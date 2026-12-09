@@ -50,6 +50,7 @@ def _mock(monkeypatch, music_songs, details=None, youtube=None, music_videos=Non
             return details.get(query.rsplit("=", 1)[-1], {})
 
     monkeypatch.setattr(online.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    monkeypatch.setattr(online, "catalog_candidates", lambda *_: [])
     monkeypatch.setattr(app, "yt_options", lambda **kwargs: kwargs)
     return requested
 
