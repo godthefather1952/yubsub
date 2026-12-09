@@ -257,8 +257,8 @@ def run_spotify_job(job, provider_factory=None):
         # branch and injected test/provider behavior unchanged.
         recording_provider = provider
         if is_apple and provider_factory is None:
-            from spotify_online_provider import YoutubeMatchProvider
-            recording_provider = YoutubeMatchProvider()
+            from apple_recording_provider import AppleMusicRecordingProvider
+            recording_provider = AppleMusicRecordingProvider()
         if not shutil.which("ffmpeg"):
             raise RuntimeError("FFmpeg is not installed.")
         audio_format = job["format"]
