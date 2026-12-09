@@ -199,3 +199,16 @@ def test_four_apple_tracks_complete_automatically_without_review(
     with zipfile.ZipFile(job["archive"]) as result:
         assert result.namelist() == [f"{i:03d} - {title}.mp3"
                                      for i, title in enumerate(TITLES, 1)]
+
+
+def test_real_comfort_night_dual_artist_credits_match_without_review():
+    # Public Apple Music metadata credits sunday museum and Jowally, 2:09.
+    original = track("Comfort Night", "sunday museum, Jowally")
+    original["duration_ms"] = 129000
+    row = music_row("Comfort Night", "sunday museum", VIDEOS[1],
+                    duration_seconds=129)
+    row["artists"] = [{"name": "sunday museum"}, {"name": "Jowally"}]
+    result = _catalog_candidate(row, original, "songs")
+    assert result["artist"] == "sunday museum, Jowally"
+    assert result["duration_ms"] == 129000
+    assert rank_matches(original, [result])["status"] == "auto"
