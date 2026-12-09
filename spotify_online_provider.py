@@ -18,6 +18,7 @@ from urllib.request import Request, urlopen
 import yt_dlp
 
 from music_matcher import base_title, normalize, primary_artist, similar
+from ytmusic_catalog import catalog_candidates
 
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}\Z")
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
@@ -399,6 +400,16 @@ class YoutubeMatchProvider:
                        "review_candidates": 0}
         output, seen, unresolved = [], set(), []
         cap = min(40, max(1, int(max_candidates)))
+        # Search YouTube Music's actual Songs catalog first. Unlike flat
+        # yt-dlp results, this exposes artist credits and song duration so
+        # compatible recordings can be selected without a review prompt.
+        catalog = catalog_candidates(track, min(cap, 24))
+        for row in catalog:
+            if row["id"] not in seen:
+                output.append(row)
+                seen.add(row["id"])
+                self.eligible_ids.add(row["id"])
+        diagnostics["music_catalog_candidates"] = len(catalog)
 
         def consider(raw, from_music=False):
             if not isinstance(raw, dict):
