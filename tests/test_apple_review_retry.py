@@ -114,3 +114,22 @@ def test_retry_endpoint_rejects_unoffered_recordings(monkeypatch, tmp_path):
     spawned = valid.json["id"]
     assert app.JOBS[spawned]["match_overrides"] == {"2": AMBIGUOUS}
     app.JOBS[spawned]["stop"].set()
+
+
+def test_all_review_playlist_finishes_with_retryable_report(monkeypatch, tmp_path):
+    """All uncertain results must yield review options instead of a fatal error."""
+    class NeedsReview(FakeSource):
+        def search_candidates(self, track, maximum):
+            return [dict(id=GOOD, title=track["title"], artist=track["artist"],
+                         duration_ms=180000, album=track["album"], review_only=True)]
+
+    monkeypatch.setattr(spotify.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    first = job(tmp_path / "all_review")
+    spotify.run_spotify_job(first, provider_factory=NeedsReview)
+    assert first["status"] == "complete", first["error"]
+    assert first["succeeded"] == 0
+    assert first["failed_indices"] == [1, 2]
+    assert len(first["review"]) == 2
+    with zipfile.ZipFile(first["archive"]) as archive:
+        assert archive.namelist() == ["skipped-tracks.txt"]
+        assert "Manual confirmation" in archive.read("skipped-tracks.txt").decode() or "Verify YouTube" in archive.read("skipped-tracks.txt").decode()
