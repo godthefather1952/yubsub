@@ -416,9 +416,15 @@ def run_spotify_job(job, provider_factory=None):
                 source.unlink(missing_ok=True)
                 backend.update(job, done=position + 1, track_percent=0)
         backend.check_cancel(job)
-        if not ready and previous is None:
+        if not ready and previous is None and not job.get("review"):
             first = job["failed"][0] if job["failed"] else "No available audio."
             raise RuntimeError("No authorized audio tracks could be processed. " + first)
+        # An all-review playlist is a valid user-action checkpoint, not a
+        # conversion failure. Publish a skipped-track report ZIP so the user
+        # can review candidates and retry without discarding the playlist.
+        if not ready and job["mode"] == "single":
+            first = job["failed"][0] if job["failed"] else "Recording needs review."
+            raise RuntimeError(first)
         if job["mode"] == "single":
             backend.update(job, status="complete", archive=str(ready[0]),
                            current="", finished=time.time(), track_percent=100)
