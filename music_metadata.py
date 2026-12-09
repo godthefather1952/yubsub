@@ -101,8 +101,6 @@ def _permitted(url, purpose):
             return host == "img.youtube.com" or host == "ytimg.com" or host.endswith(".ytimg.com")
         if purpose == "spotify":
             return host == "i.scdn.co" or (host.startswith("image-cdn-") and host.endswith(".spotifycdn.com")) or host == "image-cdn.spotifycdn.com"
-        if purpose == "apple":
-            return bool(re.fullmatch(r"is\d+-ssl\.mzstatic\.com", host))
     except (ValueError, AttributeError):
         pass
     return False
@@ -286,7 +284,7 @@ def _youtube_art(detail):
 
 def _spotify_metadata(tags_data, entry, detail):
     """Preserve Spotify's own album, title and artist above other catalogs."""
-    spotify = any(str(x.get("metadata_source") or "").startswith(("spotify-", "apple-"))
+    spotify = any(str(x.get("metadata_source") or "").startswith("spotify-")
                   for x in (entry or {}, detail or {}))
     if not spotify:
         return False, _musicbrainz_match(tags_data["title"], tags_data["artist"])
@@ -320,29 +318,9 @@ def _spotify_art(entry, detail):
     return None, None
 
 
-def _apple_art(entry, detail):
-    """Trust only direct per-track image URLs on Apple's catalog CDN."""
-    for item in (entry or {}, detail or {}):
-        for field in ("thumbnail", "album_art", "cover_url"):
-            url = item.get(field)
-            if not isinstance(url, str) or not _permitted(url, "apple"):
-                continue
-            try:
-                data = _fetch(url, "apple", MAX_IMAGE_BYTES)
-                image = _image_type(data) if data else None
-                if image:
-                    return image, "apple"
-            except (HTTPError, URLError, TimeoutError, OSError, ValueError):
-                pass
-    return None, None
-
-
 def _select_art(entry, detail, matched, is_spotify, tags_data=None):
     if is_spotify:
-        from_apple = any(str(x.get("metadata_source") or "").startswith("apple-")
-                         for x in (entry or {}, detail or {}))
-        image, source = (_apple_art(entry, detail) if from_apple
-                         else _spotify_art(entry, detail))
+        image, source = _spotify_art(entry, detail)
         if image:
             return image, source
 

@@ -1,0 +1,57 @@
+name: Retire withdrawn v0.7.0 releases after signed replacements
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - mac-app/VERSION
+      - windows-app/VERSION
+      - chromeos-app/VERSION
+      - .github/workflows/retire-v070.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  retire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Require all signed v0.7.1 successor releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 56); do
+            ready=1
+            for tag in mac-app-v0.7.1 windows-v0.7.1 chromeos-v0.7.1; do
+              if ! gh release view "$tag" >/dev/null 2>&1; then
+                ready=0
+              fi
+            done
+            if [ "$ready" = "1" ]; then
+              echo "All three replacement releases exist"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::One or more replacement releases are missing; leaving existing releases available for safe rollback."
+          exit 1
+      - name: Unpublish v0.7.0 release assets and remove tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tag in mac-app-v0.7.0 windows-v0.7.0 chromeos-v0.7.0; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release delete "$tag" --cleanup-tag --yes
+              echo "Withdrawn $tag"
+            else
+              echo "$tag already absent"
+            fi
+          done
