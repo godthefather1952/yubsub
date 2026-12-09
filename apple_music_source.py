@@ -21,7 +21,7 @@ _APPLE_HOST = "music.apple.com"
 _MAX_HTML = 5 * 1024 * 1024
 _MAX_JSON = 2 * 1024 * 1024
 _ID = re.compile(r"\d{4,20}\Z")
-_PLAYLIST_ID = re.compile(r"(?:pl|p)\.[A-Za-z0-9]+\Z")
+_PLAYLIST_ID = re.compile(r"(?:pl|p)\.[A-Za-z0-9_-]+\Z")
 _COUNTRY = re.compile(r"[a-zA-Z]{2}\Z")
 
 
@@ -268,10 +268,12 @@ def _parse_playlist_page(html, canonical, maximum):
 
 
 class AppleMusicProvider:
-    """Public Apple metadata adapter + YUBSUB's existing authorized YouTube matcher."""
+    """Read Apple's public song/album/playlist metadata only.
+
+    Audio discovery and retrieval are owned exclusively by the same
+    YoutubeMatchProvider that serves Spotify, not by this adapter.
+    """
     def __init__(self):
-        from spotify_online_provider import YoutubeMatchProvider
-        self._source = YoutubeMatchProvider()
         self._cache = {}
         self._cache_lock = Lock()
 
@@ -331,12 +333,6 @@ class AppleMusicProvider:
         except (ValueError, OSError, json.JSONDecodeError):
             pass
         return track
-
-    def search_candidates(self, track, max_candidates):
-        return self._source.search_candidates(track, max_candidates)
-
-    def fetch_candidate(self, candidate_id, destination, stopped):
-        return self._source.fetch_candidate(candidate_id, destination, stopped)
 
 
 def normalize_apple_preview(data, canonical, mode, maximum):
