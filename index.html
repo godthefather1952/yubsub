@@ -420,7 +420,12 @@
             meter(100);
             el("download").href=apiUrl("/api/jobs/"+encodeURIComponent(jobId)+"/download");
             el("download").hidden=false;el("system").textContent="COMPLETE";
-            completedJobId=jobId;renderReview(s.review);
+            completedJobId=jobId;
+            // Consumer catalog downloads are automatic. Do not interrupt a
+            // playlist with per-recording approvals; unresolved matches remain
+            // in the skipped-track report and can be retried automatically.
+            if(jobSource==="apple_music"){el("review-panel").hidden=true;}
+            else renderReview(s.review);
             el("retry-skipped").hidden=!s.retry_available;
             safeStore(null);end();return;
           }
