@@ -163,6 +163,7 @@ def grade(reference, candidate):
         "title_similarity": round(ts, 3), "artist_similarity": round(ars, 3),
         "artist_known": bool(artist_a and artist_b), "quality_rank": quality,
         "review_only": bool(candidate.get("review_only")),
+        "catalog_song": bool(candidate.get("catalog_song")),
     }
 
 
@@ -177,7 +178,7 @@ def rank_matches(reference, candidates, limit=5):
             seen.add(row["id"])
             scored.append(row)
     scored.sort(key=lambda r: (not r["rejected"], r["score"],
-                               r["quality_rank"], r["id"]), reverse=True)
+                               r["catalog_song"], r["quality_rank"], r["id"]), reverse=True)
     compatible = [row for row in scored if not row["rejected"]]
     if not compatible:
         return {"status": "rejected" if scored else "missing", "confidence": 0,
@@ -195,7 +196,21 @@ def rank_matches(reference, candidates, limit=5):
     evidence = best["artist_known"] and (
         (best["duration_gap"] is not None and best["duration_gap"] <= 3.5)
         or (best["isrc_exact"] and best["duration_gap"] is None))
-    if not best.get("review_only") and best["score"] >= AUTO and evidence and margin >= 8:
+    # Public YouTube Music "Songs" results carry separately sourced artist,
+    # title, version and duration metadata. Two effectively identical catalog
+    # uploads should not force ordinary users through a review screen.
+    trusted_catalog = (
+        best.get("catalog_song") and not best["review_only"]
+        and best["score"] >= AUTO
+        and best["title_similarity"] >= .97
+        and best["artist_similarity"] >= .94
+        and best["duration_gap"] is not None
+        and best["duration_gap"] <= 3.5
+    )
+    # Do not infer authorization or recording identity from title alone.
+    if trusted_catalog:
+        status, reason = "auto", "Verified YouTube Music catalog song match"
+    elif not best.get("review_only") and best["score"] >= AUTO and evidence and margin >= 8:
         status, reason = "auto", "Strong unambiguous recording match"
     elif best["score"] >= REVIEW:
         status, reason = "review", ("Verify YouTube Music recording before download"
