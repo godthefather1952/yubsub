@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 
 import yt_dlp
 
-from music_matcher import base_title, normalize, primary_artist, similar
+from music_matcher import base_title, normalize, primary_artist, similar, rank_matches
 from ytmusic_catalog import catalog_candidates
 
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}\Z")
@@ -410,6 +410,14 @@ class YoutubeMatchProvider:
                 seen.add(row["id"])
                 self.eligible_ids.add(row["id"])
         diagnostics["music_catalog_candidates"] = len(catalog)
+        # Fast path: once YouTube Music has independently confirmed the
+        # credited song, don't spend five additional YouTube searches only to
+        # collect uncredited duplicates and create an artificial score tie.
+        if catalog and rank_matches(track, catalog)["status"] == "auto":
+            diagnostics["verified_candidates"] = len(output)
+            diagnostics["review_candidates"] = 0
+            self.last_search_diagnostics = diagnostics
+            return output
 
         def consider(raw, from_music=False):
             if not isinstance(raw, dict):
