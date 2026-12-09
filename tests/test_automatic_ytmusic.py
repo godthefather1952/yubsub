@@ -143,3 +143,21 @@ def test_catalog_auto_song_completes_playlist_without_ui_review(monkeypatch, tmp
         assert bundle.namelist() == ["001 - Glitter.mp3"]
     ui = (Path(__file__).resolve().parents[1] / "static/index.html").read_text()
     assert 'if(jobSource==="apple_music"){el("review-panel").hidden=true;}' in ui
+
+
+def test_provider_auto_catalog_fast_path_skips_unnecessary_searches(monkeypatch):
+    import spotify_online_provider as online
+
+    class UnexpectedYouTubeRequest:
+        def __init__(self, *_):
+            raise AssertionError("A verified catalog song should not trigger additional searches")
+
+    candidates = catalog_candidates(TRACK, 20, client_factory=FakeMusic)
+    monkeypatch.setattr(online, "catalog_candidates", lambda *_: candidates)
+    monkeypatch.setattr(online.yt_dlp, "YoutubeDL", UnexpectedYouTubeRequest)
+    provider = online.YoutubeMatchProvider()
+    resolved = provider.search_candidates(TRACK, 20)
+    assert resolved == candidates
+    assert "yt:" + VIDEO in provider.eligible_ids
+    assert provider.last_search_diagnostics["music_catalog_candidates"] == 1
+    assert provider.last_search_diagnostics["queries"] == 0
