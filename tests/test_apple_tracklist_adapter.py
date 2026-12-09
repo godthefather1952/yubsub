@@ -82,6 +82,10 @@ def test_apple_feeds_unchanged_spotify_matcher_and_audio_pipeline(monkeypatch, t
 
     monkeypatch.setattr(apple.AppleMusicProvider, "metadata", apple_metadata)
     monkeypatch.setattr(apple.AppleMusicProvider, "resolve_track", lambda self, song: song)
+    # Unit tests must be offline; test catalog search separately.
+    from apple_recording_provider import AppleMusicRecordingProvider
+    monkeypatch.setattr(AppleMusicRecordingProvider, "_music_search",
+                        lambda self, item, limit: [])
     monkeypatch.setattr(online.YoutubeMatchProvider, "search_candidates", matching)
     monkeypatch.setattr(online.YoutubeMatchProvider, "fetch_candidate", fetch)
     monkeypatch.setattr(spotify.shutil, "which", lambda _: "/usr/bin/ffmpeg")
