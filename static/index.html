@@ -330,7 +330,7 @@
       const end = () => { busy=false; el("go").disabled=false; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=false); updateModeUI(); el("cancel").hidden=true; };
       const startUI = () => { completedJobId=null;el("retry-skipped").hidden=true;el("review-panel").hidden=true; el("missing-artwork").hidden=true; el("missing-artwork-list").replaceChildren(); jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=jobSource!=="youtube"?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
       async function api(path, options) { const r=await fetch(apiUrl(path),{cache:"no-store",...options}); const data=await r.json().catch(()=>({})); if(!r.ok) throw Error(data.error||("Server returned "+r.status)); return data; }
-      function skipped(items) { const list=el("skiplist"); list.replaceChildren(); if(!items||!items.length){el("skipped").hidden=true;return;} for(const message of items){const li=document.createElement("li");li.textContent=message;list.append(li);} el("skiptitle").textContent=items.length+" skipped track(s)"; el("skipped").hidden=false; }
+      function skipped(items) { const list=el("skiplist"); list.replaceChildren(); if(!items||!items.length){el("skipped").hidden=true;return;} for(const message of items){const li=document.createElement("li");li.textContent=message;list.append(li);} el("skiptitle").textContent=items.length+(jobSource==="apple_music"?" needs review or retry":" skipped track(s)"); el("skipped").hidden=false; }
       function renderReview(items) {
         const panel=el("review-panel"), root=el("review-choices");
         root.replaceChildren();reviewedChoices=Object.create(null);
@@ -406,7 +406,7 @@
           el("current").textContent=s.current||"";
           skipped(s.failed);
           if(s.status==="queued"||s.status==="reading") { el("stage").textContent=jobMode==="single"?"Reading video":"Reading playlist"; el("current").textContent=jobMode==="single"?"Checking video details…":"Finding available tracks…"; meter(2); }
-          else if(s.status==="downloading") { el("stage").textContent=jobMode==="single"?"Converting video to "+jobFormat.toUpperCase():"Converting "+jobFormat.toUpperCase()+" files"; meter(s.total?(s.done+(s.track_percent||0)/100)/s.total*95:3); }
+          else if(s.status==="downloading") { el("stage").textContent=jobMode==="single"?"Converting video to "+jobFormat.toUpperCase():"Converting "+jobFormat.toUpperCase()+" files"; meter(s.total?(s.done+(s.track_percent||0)/100)/s.total*95:3); if(jobSource==="apple_music"&&s.failed?.length)el("current").title="Some songs need manual confirmation. Review options appear when processing finishes."; }
           else if(s.status==="zipping") { el("stage").textContent="Packaging your ZIP"; meter(97); }
           else if(s.status==="complete") {
             const fmt=jobFormat.toUpperCase();
