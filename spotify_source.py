@@ -241,16 +241,10 @@ def run_spotify_job(job, provider_factory=None):
     folder = Path(job["directory"])
     metadata_pool = None
     try:
-        is_apple = job.get("source") == "apple_music"
-        if is_apple:
-            from apple_music_source import (
-                AppleMusicProvider, apple_music_url, normalize_apple_preview)
-        if provider_factory is not None:
-            provider = provider_factory()
-        elif is_apple:
-            provider = AppleMusicProvider()
-        else:
+        if provider_factory is None:
             provider = get_provider()
+        else:
+            provider = provider_factory()
         if not shutil.which("ffmpeg"):
             raise RuntimeError("FFmpeg is not installed.")
         audio_format = job["format"]
@@ -258,13 +252,11 @@ def run_spotify_job(job, provider_factory=None):
                      "flac": backend.MAX_FLAC_TRACK,
                      "wav": backend.MAX_WAV_TRACK}[audio_format]
         backend.update(job, status="reading")
-        parsed = (apple_music_url(job["url"]) if is_apple else spotify_url(job["url"]))
+        parsed = spotify_url(job["url"])
         if not parsed or parsed[1] != job["mode"]:
-            raise ValueError("Music URL does not match the requested mode.")
-        raw = provider.metadata(parsed[0], backend.MAX_TRACKS)
-        result = (normalize_apple_preview(raw, parsed[0], parsed[1], backend.MAX_TRACKS)
-                  if is_apple else
-                  normalize_preview(raw, parsed[0], parsed[1], backend.MAX_TRACKS))
+            raise ValueError("Spotify URL does not match the requested mode.")
+        result = normalize_preview(provider.metadata(parsed[0], backend.MAX_TRACKS),
+                                   parsed[0], parsed[1], backend.MAX_TRACKS)
         entries = result["tracks"]
         choices = job.get("match_overrides", {})
         title = backend.safe_name(result["title"], "Spotify collection")
@@ -329,16 +321,15 @@ def run_spotify_job(job, provider_factory=None):
                               "source": None, "reason": ""}
                 if job.get("metadata", True):
                     try:
-                        # Source-catalog art is authoritative for metadata;
-                        # never substitute unrelated YouTube/playlist imagery.
+                        # Spotify is the authority; never use a YouTube
+                        # thumbnail or the playlist cover as album artwork.
                         details = {
                             "title": track["title"],
                             "artist": track["artist"] or selected.get("artist", ""),
                             "album": track["album"], "thumbnail": track["thumbnail"],
                             "release_date": track.get("release_date"),
                             "track_number": track.get("track_number"),
-                            "metadata_source": track.get("metadata_source") or (
-                                "apple-public" if is_apple else "spotify-embed"),
+                            "metadata_source": track.get("metadata_source") or "spotify-embed",
                         }
                         tagged = backend.tag_audio(output, audio_format, details, details)
                         if not isinstance(tagged, dict):
@@ -348,7 +339,7 @@ def run_spotify_job(job, provider_factory=None):
                         if not art_report["embedded"]:
                             art_report["reason"] = tagged.get("art_reason") or (
                                 "Cover not verified in output audio" if art_report["source"]
-                                else "No verified source or MusicBrainz cover available")
+                                else "No verified Spotify or MusicBrainz cover available")
                         with backend.LOCK:
                             job.setdefault("tagged", []).append(tagged)
                     except Exception as exc:

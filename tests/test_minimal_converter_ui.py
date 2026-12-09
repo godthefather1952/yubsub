@@ -50,8 +50,8 @@ def test_controls_and_download_behavior_are_preserved():
     assert 'name="mode" value="single"' in ui
     assert 'name="source" value="spotify"' in ui
     assert 'el("quality-section").hidden = fmt!=="MP3"' in ui
-    assert 'el("metadata").disabled=catalog' in ui
-    assert 'metadata:jobSource!=="youtube"||el("metadata").checked' in ui
+    assert 'el("metadata").disabled=spotify' in ui
+    assert 'metadata:jobSource==="spotify"||el("metadata").checked' in ui
     assert 'const fmt = selectedFormat().toUpperCase()' in ui
     assert 'el("go").disabled=NEEDS_API||(spotify&&!spotifyAvailable)' in ui
 

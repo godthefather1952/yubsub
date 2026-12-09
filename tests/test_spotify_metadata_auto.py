@@ -140,7 +140,7 @@ def test_no_prompt_in_spotify_desktop_ui():
     assert "REVIEW REQUIRED" not in body
     assert "Skip unless I choose a recording" not in body
     assert "include_matches:false" in body
-    assert "metadata:jobSource!==\"youtube\"||el(\"metadata\").checked" in body
+    assert "metadata:jobSource===\"spotify\"||el(\"metadata\").checked" in body
     assert body == (root/"index.html").read_text()
 
 
@@ -251,6 +251,6 @@ def test_spotify_playlist_progress_shows_song_title_without_match_score(monkeypa
 def test_spotify_download_button_does_not_say_matching():
     root = Path(__file__).resolve().parents[1]
     html = (root / "static/index.html").read_text(encoding="utf-8")
-    assert 'jobSource!=="youtube"?"DOWNLOADING…"' in html
+    assert 'jobSource==="spotify"?"DOWNLOADING…"' in html
     assert 'MATCHING & DOWNLOADING…' not in html
     assert html == (root / "index.html").read_text(encoding="utf-8")

@@ -1,27 +1,18 @@
 # YUBSUB — Playlist in. Audio out.
 
-## Release channels and safe fallback
+## Official YUBSUB v0.7.1
 
-**Stable — v0.7.0:** Adds public Apple Music song, album and playlist link recognition
-alongside YouTube and Spotify. Apple Music and Spotify provide metadata only; the
-actual conversion pipeline matches separately available YouTube recordings, and
-users must have permission to save the audio.
+**Stable:** YouTube video/playlist conversion and Spotify song, album and playlist
+matching. The verified MP3/FLAC/WAV conversion engine, automatic matching,
+per-track metadata and artwork, ZIP playlists and signed update channels remain.
+Spotify supplies metadata only; audio is retrieved from independently accessible
+recordings that users are authorized to save.
 
-- [Download v0.7.0 for Mac](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.7.0)
-- [Download v0.7.0 for Windows](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.7.0)
-- [Download v0.7.0 for ChromeOS](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.7.0)
+- [macOS — Intel and Apple Silicon](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.7.1)
+- [Windows x64](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.7.1)
+- [ChromeOS Linux](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.7.1)
 
-**Previous stable — v0.6.2:** Official signed update manifests and platform
-installers are preserved for rollback if the new source causes issues.
-- [Windows v0.6.2](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.6.2)
-- [macOS v0.6.2](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.6.2)
-- [ChromeOS v0.6.2](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.6.2)
-
-The public Apple Music reader uses Apple's public page metadata and the iTunes
-lookup API without user credentials. It does not access encrypted Apple Music
-streaming audio. Personal/private playlists are unsupported. Commercial use of
-Apple metadata and cover artwork is subject to Apple's terms and permissions.
-Testing public metadata does not verify real playback/download availability.
+[Previous v0.6.2 releases](https://github.com/godthefather1952/yubsub/releases) remain available for rollback.
 
 ## YUBSUB desktop app — ChromeOS Linux
 
@@ -49,7 +40,7 @@ workflow's build artifacts for testing rather than calling it a published app.
 
 ## YUBSUB desktop app — macOS
 
-**[Download the official YUBSUB.app](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.4.3)** — choose Intel or Apple Silicon, unzip, and move YUBSUB.app into Applications. It bundles Python, yt-dlp, Deno, FFmpeg/FFprobe and an app window, so the end user **does not install requirements.txt, Python or Homebrew**.
+**[Download the official YUBSUB.app](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.7.1)** — choose Intel or Apple Silicon, unzip, and move YUBSUB.app into Applications. It bundles Python, yt-dlp, Deno, FFmpeg/FFprobe and an app window, so the end user **does not install requirements.txt, Python or Homebrew**.
 
 **New in v0.4.3:** The macOS **Paste** button uses the native Mac clipboard instead of WebKit's restricted browser clipboard API. Copy a link, click Paste, and the URL appears in the input; normal browser visitors keep the existing clipboard method.
 
