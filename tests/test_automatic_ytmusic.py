@@ -161,3 +161,15 @@ def test_provider_auto_catalog_fast_path_skips_unnecessary_searches(monkeypatch)
     assert "yt:" + VIDEO in provider.eligible_ids
     assert provider.last_search_diagnostics["music_catalog_candidates"] == 1
     assert provider.last_search_diagnostics["queries"] == 0
+
+
+def test_credited_guest_artist_does_not_block_primary_artist_auto_match():
+    class GuestMusic:
+        def search(self, query, filter, limit, ignore_spelling):
+            if filter != "songs":
+                return []
+            return [row(artists=[{"name": "Winter Signals"}, {"name": "Guest Producer"}])]
+    matches = catalog_candidates(TRACK, 20, client_factory=GuestMusic)
+    assert len(matches) == 1
+    assert matches[0]["artist"] == "Winter Signals"
+    assert rank_matches(TRACK, matches)["status"] == "auto"
