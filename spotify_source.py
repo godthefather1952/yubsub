@@ -251,6 +251,14 @@ def run_spotify_job(job, provider_factory=None):
             provider = AppleMusicProvider()
         else:
             provider = get_provider()
+        # The Apple adapter supplies only public track metadata (and artwork).
+        # Route its normalized tracks into the exact same first-party YouTube
+        # matching/downloading provider used by Spotify. Keep the Spotify
+        # branch and injected test/provider behavior unchanged.
+        recording_provider = provider
+        if is_apple and provider_factory is None:
+            from spotify_online_provider import YoutubeMatchProvider
+            recording_provider = YoutubeMatchProvider()
         if not shutil.which("ffmpeg"):
             raise RuntimeError("FFmpeg is not installed.")
         audio_format = job["format"]
@@ -303,7 +311,7 @@ def run_spotify_job(job, provider_factory=None):
                     name = backend.safe_name(track["title"], "Track " + str(index))
                     label = name if job["mode"] == "single" else f"{index:03d} - {name}"
                     backend.update(job, current=name)
-                ranked = match_track(provider, track)
+                ranked = match_track(recording_provider, track)
                 backend.check_cancel(job)
                 selected = select_match(ranked)
                 if selected is None:
@@ -311,7 +319,7 @@ def run_spotify_job(job, provider_factory=None):
                 # The match score is internal ranking data, not download
                 # progress. Keep the live status as the song title only.
                 backend.update(job, current=name)
-                provider.fetch_candidate(selected["id"], source, job["stop"])
+                recording_provider.fetch_candidate(selected["id"], source, job["stop"])
                 backend.check_cancel(job)
                 if not source.is_file() or source.stat().st_size == 0:
                     raise ValueError("The audio source returned an empty track.")
