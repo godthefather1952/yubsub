@@ -78,9 +78,15 @@ def catalog_candidates(track, max_candidates, client_factory=None):
             duration = _milliseconds(row)
             album = row.get("album")
             album_name = str(album.get("name") or "") if isinstance(album, dict) else ""
+            # Keep an exact multi-artist credit when Apple identifies the
+            # same collaboration; otherwise compare the primary credited
+            # performer without penalizing extra guest artists.
+            full_credits = ", ".join(credits)
+            comparison = full_credits if similar(
+                primary_artist(artist), primary_artist(full_credits)) >= .90 else credits[0]
             candidate = {
                 "id": "yt:" + video_id, "title": song_title[:230],
-                "artist": ", ".join(credits)[:230], "album": album_name[:230],
+                "artist": comparison[:230], "album": album_name[:230],
                 "duration_ms": duration,
                 "source": "YouTube Music",
                 "catalog_song": category == "songs" and row["resultType"] == "song",
