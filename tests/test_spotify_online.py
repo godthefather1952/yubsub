@@ -101,6 +101,7 @@ def test_search_produces_verified_matches_without_external_converter(monkeypatch
                  "channel":"Someone Else - Topic", "duration":212},
             ]}
     monkeypatch.setattr(online.yt_dlp, "YoutubeDL", FakeYoutubeDL)
+    monkeypatch.setattr(online, "catalog_candidates", lambda *_: [])
     source=online.YoutubeMatchProvider()
     track={"url":TRACK, "title":"Never Gonna Give You Up",
            "artist":"Rick Astley", "duration_ms":212000}
