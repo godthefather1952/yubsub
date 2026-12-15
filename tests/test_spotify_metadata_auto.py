@@ -251,6 +251,6 @@ def test_spotify_playlist_progress_shows_song_title_without_match_score(monkeypa
 def test_spotify_download_button_does_not_say_matching():
     root = Path(__file__).resolve().parents[1]
     html = (root / "static/index.html").read_text(encoding="utf-8")
-    assert 'jobSource==="spotify"?"DOWNLOADING…"' in html
+    assert '(jobSource==="spotify"||jobSource==="soundcloud")?"DOWNLOADING…"' in html
     assert 'MATCHING & DOWNLOADING…' not in html
     assert html == (root / "index.html").read_text(encoding="utf-8")
