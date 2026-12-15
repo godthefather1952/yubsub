@@ -187,3 +187,7 @@ Existing tests mock download/conversion and verify ZIP contents. CI also tests P
 ## Usage rights
 
 Download only content you own, public-domain media or content you're authorized to save, and comply with applicable law and platform terms. YUBSUB is not affiliated with YouTube.
+
+### SoundCloud (development feature)
+
+Paste a full HTTPS SoundCloud track or `/sets/` playlist link. MP3, FLAC and WAV reuse existing conversion limits. SoundCloud exports remove the Album field even when optional tagging is off; YouTube and Spotify are unchanged. Short/share and private links are not supported in this initial implementation. Download only authorized content. Live extraction and desktop packaging require acceptance testing before release.

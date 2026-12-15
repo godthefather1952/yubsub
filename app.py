@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 import yt_dlp
 from flask import Flask, jsonify, request, send_file
 from music_metadata import tag_audio
+from soundcloud_source import soundcloud_url, soundcloud_track_url, soundcloud_options, clear_album
 from spotify_source import spotify_url, enabled as spotify_enabled, local_only as spotify_local_only, preview as spotify_preview_result, run_spotify_job
 
 ROOT = Path(__file__).resolve().parent
@@ -129,11 +130,15 @@ def player_response_error(reason):
 
 def download_video(video_id, options):
     """Download one video, preserving the error that yt-dlp normally only logs."""
+    return download_url("https://www.youtube.com/watch?v=" + video_id, options)
+
+
+def download_url(url, options):
     logger = ExtractorLogger()
     options = dict(options, ignoreerrors=False, logger=logger)
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
-            result = ydl.download(["https://www.youtube.com/watch?v=" + video_id])
+            result = ydl.download([url])
         if result:
             raise RuntimeError(logger.errors[-1] if logger.errors
                                else "yt-dlp could not download this track.")
@@ -184,10 +189,12 @@ def check_cancel(job):
 
 def run_job(job):
     folder = Path(job["directory"])
+    soundcloud = job.get("source") == "soundcloud"
+    options_for = soundcloud_options if soundcloud else yt_options
     try:
         if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
             raise RuntimeError("FFmpeg is not installed.")
-        if not (shutil.which("deno") or shutil.which("node")):
+        if not soundcloud and not (shutil.which("deno") or shutil.which("node")):
             raise RuntimeError("Deno 2.3+ (or Node 22+) is required for YouTube.")
         mode = job.get("mode", "playlist")
         audio_format = job.get("format", "mp3")
@@ -196,19 +203,19 @@ def run_job(job):
         max_track = {"mp3": MAX_TRACK, "flac": MAX_FLAC_TRACK, "wav": MAX_WAV_TRACK}[audio_format]
         update(job, status="reading")
         if mode == "single":
-            with yt_dlp.YoutubeDL(yt_options(skip_download=True, noplaylist=True,
+            with yt_dlp.YoutubeDL(options_for(skip_download=True, noplaylist=True,
                                              ignoreerrors=False)) as ydl:
                 info = ydl.extract_info(job["url"], download=False)
             check_cancel(job)
             if not info or info.get("entries"):
                 raise RuntimeError("Video is private or unavailable.")
             video_id = str(info.get("id") or "")
-            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            if not soundcloud and not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
                 raise RuntimeError("Video is unavailable or has no valid ID.")
-            title = safe_name(info.get("title"), "YouTube video")
-            entries = [{"id": video_id, "title": title}]
+            title = safe_name(info.get("title"), "SoundCloud track" if soundcloud else "YouTube video")
+            entries = [dict(info, title=title)] if soundcloud else [{"id": video_id, "title": title}]
         else:
-            with yt_dlp.YoutubeDL(yt_options(extract_flat="in_playlist", skip_download=True,
+            with yt_dlp.YoutubeDL(options_for(extract_flat="in_playlist", skip_download=True,
                                              ignoreerrors=True, playlistend=MAX_TRACKS)) as ydl:
                 info = ydl.extract_info(job["url"], download=False)
             check_cancel(job)
@@ -217,7 +224,7 @@ def run_job(job):
             entries = list(itertools.islice((e for e in info["entries"] if e), MAX_TRACKS))
             if not entries:
                 raise RuntimeError("No accessible tracks found.")
-            title = safe_name(info.get("title"), "YouTube playlist")
+            title = safe_name(info.get("title"), "SoundCloud playlist" if soundcloud else "YouTube playlist")
         update(job, status="downloading", title=title, total=len(entries))
         ready = []
         total_bytes = 0
@@ -228,7 +235,8 @@ def run_job(job):
             label = track if mode == "single" else "{:03d} - {}".format(index, track)
             update(job, done=index - 1, current=track, track_percent=0)
             video_id = str(item.get("id") or "")
-            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            track_url = soundcloud_track_url(item) if soundcloud else None
+            if (soundcloud and not track_url) or (not soundcloud and not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id)):
                 with LOCK:
                     job["failed"].append(label + ": invalid video ID")
                 update(job, done=index)
@@ -250,18 +258,18 @@ def run_job(job):
             codec_options = {"key": "FFmpegExtractAudio", "preferredcodec": audio_format}
             if audio_format == "mp3":
                 codec_options["preferredquality"] = job["quality"]
-            opts = yt_options(format="bestaudio/best", noplaylist=True,
+            opts = options_for(format="bestaudio/best", noplaylist=True,
                               outtmpl=template, max_filesize=max_track,
                               progress_hooks=[progress], postprocessors=[
                                   codec_options,
                                   {"key": "FFmpegMetadata"}])
             try:
                 try:
-                    result = download_video(video_id, opts)
+                    result = download_url(track_url, opts) if soundcloud else download_video(video_id, opts)
                 except InterruptedError:
                     raise
                 except Exception as first_error:
-                    if not player_response_error(first_error):
+                    if soundcloud or not player_response_error(first_error):
                         raise
                     # A second supported YouTube client set can recover when a
                     # particular player API changes. Do not loop endlessly.
@@ -283,6 +291,8 @@ def run_job(job):
                             job.setdefault("tagged", []).append(tagged)
                     except Exception as tag_error:
                         app.logger.warning("Could not tag %s: %s", video_id, tag_error)
+                if soundcloud:
+                    clear_album(audio, audio_format)
                 size = audio.stat().st_size
                 if not size or size > max_track:
                     audio.unlink(missing_ok=True)
@@ -300,7 +310,7 @@ def run_job(job):
                 raise
             except Exception as exc:
                 consecutive_player_errors = (
-                    consecutive_player_errors + 1 if player_response_error(exc) else 0
+                    consecutive_player_errors + 1 if not soundcloud and player_response_error(exc) else 0
                 )
                 app.logger.warning("Track %s failed: %s", video_id, exc)
                 with LOCK:
@@ -388,7 +398,7 @@ def local_source_request():
 @app.get("/api/sources")
 def sources():
     available = spotify_enabled() and (not spotify_local_only() or local_source_request())
-    return jsonify(youtube=True, spotify=available,
+    return jsonify(youtube=True, spotify=available, soundcloud=True,
                    spotify_mode=("local_library" if spotify_local_only() else
                                  "automatic_match") if available else "disabled")
 
@@ -422,7 +432,7 @@ def start():
         return jsonify(error="Submit a YouTube URL."), 400
     mode = data.get("mode", "playlist")
     source = data.get("source", "youtube")
-    if source not in ("youtube", "spotify"):
+    if source not in ("youtube", "spotify", "soundcloud"):
         return jsonify(error="Unsupported audio source."), 400
     if source == "spotify":
         if mode not in ("playlist", "single", "album"):
@@ -443,6 +453,12 @@ def start():
                     for k, v in raw_overrides.items())):
             return jsonify(error="Invalid reviewed recording selection."), 400
         url = match[0]
+    elif source == "soundcloud":
+        if mode not in ("playlist", "single"):
+            return jsonify(error="Choose SoundCloud track or playlist mode."), 400
+        url = soundcloud_url(str(data.get("url", "")), mode)
+        if not url:
+            return jsonify(error="Enter a full SoundCloud track or /sets/ playlist URL."), 400
     else:
         if mode not in ("playlist", "single"):
             return jsonify(error="Choose playlist or single video mode."), 400
