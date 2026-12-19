@@ -15,7 +15,8 @@ from urllib.parse import parse_qs, urlsplit
 import yt_dlp
 from flask import Flask, jsonify, request, send_file
 from music_metadata import tag_audio
-from soundcloud_source import soundcloud_url, soundcloud_track_url, soundcloud_options, clear_album
+from soundcloud_source import (soundcloud_input, resolve_soundcloud_input,
+                               soundcloud_track_url, soundcloud_options, clear_album)
 from spotify_source import spotify_url, enabled as spotify_enabled, local_only as spotify_local_only, preview as spotify_preview_result, run_spotify_job
 
 ROOT = Path(__file__).resolve().parent
@@ -202,6 +203,11 @@ def run_job(job):
             raise ValueError("Unsupported audio format.")
         max_track = {"mp3": MAX_TRACK, "flac": MAX_FLAC_TRACK, "wav": MAX_WAV_TRACK}[audio_format]
         update(job, status="reading")
+        if soundcloud:
+            check_cancel(job)
+            resolved_url, mode = resolve_soundcloud_input(job["url"])
+            check_cancel(job)
+            update(job, url=resolved_url, mode=mode)
         if mode == "single":
             with yt_dlp.YoutubeDL(options_for(skip_download=True, noplaylist=True,
                                              ignoreerrors=False)) as ydl:
@@ -456,9 +462,14 @@ def start():
     elif source == "soundcloud":
         if mode not in ("playlist", "single"):
             return jsonify(error="Choose SoundCloud track or playlist mode."), 400
-        url = soundcloud_url(str(data.get("url", "")), mode)
-        if not url:
-            return jsonify(error="Enter a full SoundCloud track or /sets/ playlist URL."), 400
+        match = soundcloud_input(str(data.get("url", "")))
+        if not match:
+            return jsonify(error="Enter a public SoundCloud track, playlist or on.soundcloud.com share link."), 400
+        url, inferred_mode = match
+        # Canonical links determine the mode immediately; short links are
+        # resolved in the bounded worker, not in the API request thread.
+        if inferred_mode:
+            mode = inferred_mode
     else:
         if mode not in ("playlist", "single"):
             return jsonify(error="Choose playlist or single video mode."), 400

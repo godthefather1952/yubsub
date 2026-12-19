@@ -1,7 +1,8 @@
 """SoundCloud source validation and album-free authorized downloads."""
+import http.client
 import re
 import struct
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from mutagen.id3 import ID3, ID3NoHeaderError
 from mutagen.flac import FLAC
 from mutagen.wave import WAVE
@@ -15,7 +16,7 @@ def soundcloud_url(raw, mode):
         u = urlsplit(raw.strip())
         if (u.scheme != "https" or u.hostname not in
                 ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com") or
-                u.username or u.password or u.port not in (None, 443)):
+                u.username is not None or u.password is not None or u.port not in (None, 443)):
             return None
         pattern = rf"/({_SLUG})/sets/({_SLUG})/?" if mode == "playlist" else (
             rf"/({_SLUG})/({_SLUG})/?" if mode == "single" else "")
@@ -25,6 +26,59 @@ def soundcloud_url(raw, mode):
         return "https://soundcloud.com" + u.path.rstrip("/")
     except (ValueError, AttributeError):
         return None
+
+def soundcloud_input(raw):
+    """Return a canonical public URL and its mode, or a short URL and no mode."""
+    for mode in ("playlist", "single"):
+        canonical = soundcloud_url(raw, mode)
+        if canonical:
+            return canonical, mode
+    try:
+        u = urlsplit(raw.strip())
+        if (u.scheme == "https" and u.hostname == "on.soundcloud.com" and
+                u.username is None and u.password is None and u.port in (None, 443) and
+                re.fullmatch(r"/[A-Za-z0-9_-]{1,128}/?", u.path)):
+            return "https://on.soundcloud.com" + u.path.rstrip("/"), None
+    except (ValueError, AttributeError):
+        pass
+    return None
+
+
+def _short_redirect(url):
+    # Only connect to SoundCloud's own share host. Do not let an HTTP library
+    # follow redirects to arbitrary hosts or internal network addresses.
+    conn = http.client.HTTPSConnection("on.soundcloud.com", timeout=5)
+    try:
+        conn.request("GET", urlsplit(url).path, headers={
+            "User-Agent": "Mozilla/5.0", "Accept": "text/html"})
+        response = conn.getresponse()
+        if response.status in (301, 302, 303, 307, 308):
+            return response.getheader("Location")
+        return None
+    finally:
+        conn.close()
+
+
+def resolve_soundcloud_input(raw):
+    """Resolve at most three share redirects; stop at a validated public URL."""
+    match = soundcloud_input(raw)
+    seen = set()
+    for _ in range(4):
+        if not match:
+            break
+        link, mode = match
+        if mode:
+            return link, mode
+        if link in seen or len(seen) >= 3:
+            break
+        seen.add(link)
+        try:
+            location = _short_redirect(link)
+            match = soundcloud_input(urljoin(link, location)) if location else None
+        except (OSError, http.client.HTTPException, ValueError):
+            break
+    raise ValueError("Could not open this SoundCloud share link. Try the full public track or playlist URL.")
+
 
 def soundcloud_track_url(entry):
     for key in ("webpage_url", "url"):

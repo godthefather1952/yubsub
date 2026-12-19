@@ -190,4 +190,4 @@ Download only content you own, public-domain media or content you're authorized 
 
 ### SoundCloud (development feature)
 
-Paste a full HTTPS SoundCloud track or `/sets/` playlist link. MP3, FLAC and WAV reuse existing conversion limits. SoundCloud exports remove the Album field even when optional tagging is off; YouTube and Spotify are unchanged. Short/share and private links are not supported in this initial implementation. Download only authorized content. Live extraction and desktop packaging require acceptance testing before release.
+Paste a public HTTPS SoundCloud track, `/sets/` playlist or `on.soundcloud.com` share link. YUBSUB automatically identifies track versus playlist, including after resolving a short link. MP3, FLAC and WAV reuse existing conversion limits. SoundCloud exports remove the Album field even when optional tagging is off; YouTube and Spotify are unchanged. Private links are not supported. Download only authorized content. Live extraction and desktop packaging require acceptance testing before release.

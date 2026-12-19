@@ -547,7 +547,7 @@
           const u=new URL(link);
           const spotify=u.protocol==="https:"&&u.hostname==="open.spotify.com";
           const youtube=["youtube.com","www.youtube.com","m.youtube.com","music.youtube.com","youtu.be","www.youtu.be"].includes(u.hostname);
-          const soundcloud=u.protocol==="https:"&&["soundcloud.com","www.soundcloud.com","m.soundcloud.com"].includes(u.hostname);
+          const soundcloud=u.protocol==="https:"&&["soundcloud.com","www.soundcloud.com","m.soundcloud.com","on.soundcloud.com"].includes(u.hostname);
           if(!spotify&&!youtube&&!soundcloud)return;
           const source=spotify?"spotify":soundcloud?"soundcloud":"youtube";
           const radio=sourceRadios.find(input=>input.value===source);
@@ -558,7 +558,7 @@
             const target=kind==="track"?"single":kind;
             const mode=modeRadios.find(input=>input.value===target);
             if(mode)mode.checked=true;
-          } else {
+          } else if(u.hostname!=="on.soundcloud.com") {
             const target=soundcloud?(u.pathname.split("/").includes("sets")?"playlist":"single"):(u.searchParams.has("list")&&u.pathname.includes("playlist")?"playlist":"single");
             const mode=modeRadios.find(input=>input.value===target);
             if(mode)mode.checked=true;
