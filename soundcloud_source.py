@@ -18,6 +18,13 @@ def soundcloud_url(raw, mode):
                 ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com") or
                 u.username is not None or u.password is not None or u.port not in (None, 443)):
             return None
+        # Discover/recommendation sets have colon-delimited slugs and use
+        # the reserved "discover" uploader. Only allow the specific set route,
+        # not other Discover pages, private tokens, or arbitrary paths.
+        if mode == "playlist":
+            discover_path = re.sub(r"%3a", ":", u.path, flags=re.IGNORECASE)
+            if re.fullmatch(r"/discover/sets/[A-Za-z0-9_-][A-Za-z0-9_:-]{0,255}/?", discover_path):
+                return "https://soundcloud.com" + discover_path.rstrip("/")
         pattern = rf"/({_SLUG})/sets/({_SLUG})/?" if mode == "playlist" else (
             rf"/({_SLUG})/({_SLUG})/?" if mode == "single" else "")
         m = re.fullmatch(pattern, u.path) if pattern else None

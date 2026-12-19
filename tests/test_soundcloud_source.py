@@ -24,6 +24,10 @@ def test_soundcloud_url_boundaries():
     ("https://soundcloud.com/artist/track?si=abc", "single"),
     ("https://m.soundcloud.com/artist/sets/collection?utm_source=clipboard", "playlist"),
     ("https://on.soundcloud.com/AbC123?si=abc", None),
+    ("https://soundcloud.com/discover/sets/personalized-tracks::listener:123456789", "playlist"),
+    ("https://m.soundcloud.com/discover/sets/personalized-tracks%3A%3Alistener%3a123456789?si=abc", "playlist"),
+    ("https://soundcloud.com/discover/sets/weekly::listener", "playlist"),
+    ("https://soundcloud.com/discover/sets/charts-top:all-music:de", "playlist"),
 ])
 def test_share_input(link, mode):
     canonical, inferred = sc.soundcloud_input(link)
@@ -38,14 +42,26 @@ def test_share_input(link, mode):
     "https://on.soundcloud.com:444/AbC123",
     "https://on.soundcloud.com/AbC123/extra",
     "https://soundcloud.com/artist/sets/private/s-secret",
+    "https://soundcloud.com/discover/sets",
+    "https://soundcloud.com/discover/sets/related::listener:123/s-secret",
+    "https://soundcloud.com/discover/sets/related%2Flistener",
+    "https://soundcloud.com/artist/sets/unrecognized:slug",
+    "https://soundcloud.com.evil.test/discover/sets/weekly::listener",
 ])
 def test_share_input_rejects_unsafe_or_unsupported_urls(link):
     assert sc.soundcloud_input(link) is None
 
 
+def test_discover_encoded_share_target(monkeypatch):
+    monkeypatch.setattr(sc, "_short_redirect", lambda _: "https://soundcloud.com/discover/sets/personalized-tracks%3A%3Alistener%3A123456789")
+    assert sc.resolve_soundcloud_input("https://on.soundcloud.com/AbC123") == (
+        "https://soundcloud.com/discover/sets/personalized-tracks::listener:123456789", "playlist")
+
+
 @pytest.mark.parametrize("destination,mode", [
     ("https://soundcloud.com/artist/track?si=abc", "single"),
     ("https://m.soundcloud.com/artist/sets/collection?si=abc", "playlist"),
+    ("https://soundcloud.com/discover/sets/personalized-tracks::listener:123456789", "playlist"),
 ])
 def test_resolve_share_link(monkeypatch, destination, mode):
     requests = []
@@ -78,18 +94,22 @@ def test_share_redirect_rejects_unsafe_destination_or_loop(monkeypatch, destinat
     assert requests == ["https://on.soundcloud.com/AbC123"]
 
 
-def test_short_share_resolves_in_worker(monkeypatch):
+@pytest.mark.parametrize("playlist_url", [
+    "https://soundcloud.com/artist/sets/collection",
+    "https://soundcloud.com/discover/sets/personalized-tracks::listener:123456789",
+])
+def test_short_share_resolves_in_worker(monkeypatch, playlist_url):
     requests = []
     def redirect(url):
         requests.append(url)
-        return "https://soundcloud.com/artist/sets/collection"
+        return playlist_url
     class EmptyPlaylist:
         def __init__(self, options):
             assert options["extract_flat"] == "in_playlist"
         def __enter__(self): return self
         def __exit__(self, *args): pass
         def extract_info(self, url, download=False):
-            assert url == "https://soundcloud.com/artist/sets/collection"
+            assert url == playlist_url
             return {"entries": []}
     monkeypatch.setattr(sc, "_short_redirect", redirect)
     monkeypatch.setattr(app.shutil, "which", lambda name: name)
@@ -107,14 +127,21 @@ def test_short_share_resolves_in_worker(monkeypatch):
     try:
         app.run_job(job)
         assert job["mode"] == "playlist"
-        assert job["url"] == "https://soundcloud.com/artist/sets/collection"
+        assert job["url"] == playlist_url
         assert requests == ["https://on.soundcloud.com/AbC123"]
         assert "Playlist is empty" in job["error"]
     finally:
         shutil.rmtree(job["directory"], ignore_errors=True)
 
 
-def test_soundcloud_api(monkeypatch):
+@pytest.mark.parametrize("playlist_url,canonical", [
+    ("https://soundcloud.com/artist/sets/playlist", "https://soundcloud.com/artist/sets/playlist"),
+    ("https://soundcloud.com/discover/sets/personalized-tracks::listener:123456789",
+     "https://soundcloud.com/discover/sets/personalized-tracks::listener:123456789"),
+    ("https://soundcloud.com/discover/sets/personalized-tracks%3A%3Alistener%3A123456789",
+     "https://soundcloud.com/discover/sets/personalized-tracks::listener:123456789"),
+])
+def test_soundcloud_api(monkeypatch, playlist_url, canonical):
     class NoRunThread:
         def __init__(self, *args, **kwargs): pass
         def start(self): pass
@@ -124,11 +151,14 @@ def test_soundcloud_api(monkeypatch):
     assert client.post("/api/jobs", json={"source": "soundcloud", "mode": "single",
                                         "url": "https://evil.test/artist/song"}).status_code == 400
     result = client.post("/api/jobs", json={"source": "soundcloud", "mode": "single",
-                                          "url": "https://soundcloud.com/artist/sets/playlist"})
+                                          "url": playlist_url})
     assert result.status_code == 202
     job = app.JOBS.pop(result.json["id"])
-    assert job["mode"] == "playlist"
-    shutil.rmtree(job["directory"])
+    try:
+        assert job["mode"] == "playlist"
+        assert job["url"] == canonical
+    finally:
+        shutil.rmtree(job["directory"])
 
 @pytest.mark.parametrize("fmt", ["mp3", "flac", "wav"])
 def test_album_removal_preserves_other_tags(tmp_path, fmt):
