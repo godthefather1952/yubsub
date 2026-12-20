@@ -84,7 +84,20 @@ jobs:
           Copy-Item $setup release/
           Copy-Item $portable release/
 
+      - name: Save SoundCloud Windows test files as unpublished draft only
+        if: github.event_name == 'pull_request' && github.event.pull_request.number == 33 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/soundcloud-source-no-album'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum *.exe *.zip > SHA256SUMS.txt
+          gh release create "soundcloud-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" *.exe *.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --draft --prerelease --latest=false --target "$TARGET" --title "YUBSUB SoundCloud TEST - Windows $GITHUB_RUN_ID" --notes "Unpublished test only. Do not publish."
+
       - name: Upload Windows executable and installer
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.number == 33 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/soundcloud-source-no-album') }}
         uses: actions/upload-artifact@v4
         with:
           name: YUBSUB-Windows-x64
