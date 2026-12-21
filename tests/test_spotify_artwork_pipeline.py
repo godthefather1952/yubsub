@@ -47,6 +47,8 @@ def test_reopen_mp3_flac_wav_and_report_artwork_accuracy(tmp_path, monkeypatch):
     result = mm.tag_audio(mp3, "mp3", track_data(), track_data())
     assert result["art_embedded"] and result["art_source"] == "spotify"
     assert mm.verify_embedded_art(mp3, "mp3") == (True, "")
+    from mutagen.id3 import ID3
+    assert str(ID3(mp3)["TALB"]) == "Album One"
 
     class FakeFLAC(dict):
         def __init__(self):
@@ -64,12 +66,15 @@ def test_reopen_mp3_flac_wav_and_report_artwork_accuracy(tmp_path, monkeypatch):
     result = mm.tag_audio("song.flac", "flac", track_data(), track_data())
     assert result["art_embedded"] and result["art_source"] == "spotify"
     assert mm.verify_embedded_art("song.flac", "flac") == (True, "")
+    assert flac["album"] == ["Album One"]
 
     wav = tmp_path / "example.wav"
     write_wav(wav)
     result = mm.tag_audio(wav, "wav", track_data(), track_data())
     assert result["art_embedded"] and result["art_source"] == "spotify"
     assert mm.verify_embedded_art(wav, "wav") == (True, "")
+    from mutagen.wave import WAVE
+    assert str(WAVE(wav).tags["TALB"]) == "Album One"
 
     missing = tmp_path / "without-cover.wav"
     write_wav(missing)

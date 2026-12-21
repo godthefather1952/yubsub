@@ -122,16 +122,170 @@ def _cover(entity):
     return ""
 
 
+def _album_text(value):
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    # An album identifier or URL is not an album name.
+    if not value or value.startswith(("https://", "http://", "spotify:")):
+        return ""
+    return value[:230]
+
+
 def _album_name(entity):
-    for key in ("album", "albumOfTrack", "release"):
+    for key in ("album", "albumOfTrack", "release", "inAlbum"):
         value = entity.get(key)
         if isinstance(value, dict):
-            name = value.get("name") or value.get("title")
-            if name:
-                return str(name).strip()[:230]
-        if isinstance(value, str) and value.strip():
-            return value.strip()[:230]
-    return str(entity.get("albumName") or "").strip()[:230]
+            for obj in (value, value.get("data")):
+                if isinstance(obj, dict) and (name := _album_text(obj.get("name") or obj.get("title"))):
+                    return name
+        elif isinstance(value, str):
+            if (name := _album_text(value)) and not _SPOTIFY_ID.fullmatch(name):
+                return name
+    for key in ("albumName", "album_name", "albumTitle"):
+        if name := _album_text(entity.get(key)):
+            return name
+    return ""
+
+
+def _spotify_album_link(value):
+    from spotify_source import spotify_url
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    matched = re.fullmatch(r"(?:spotify:album:)?([A-Za-z0-9]{22})", value)
+    if matched:
+        return "https://open.spotify.com/album/" + matched.group(1)
+    parsed = spotify_url(value)
+    return parsed[0] if parsed and parsed[1] == "album" else ""
+
+
+def _album_link(entity):
+    for field in ("album", "albumOfTrack", "release", "inAlbum", "albumUri", "albumId", "albumUrl"):
+        value = entity.get(field)
+        if isinstance(value, dict):
+            for obj in (value, value.get("data")):
+                if isinstance(obj, dict):
+                    for key in ("uri", "url", "@id", "id"):
+                        if link := _spotify_album_link(obj.get(key)):
+                            return link
+        elif link := _spotify_album_link(value):
+            return link
+    return ""
+
+
+class _TrackPage(HTMLParser):
+    """Read explicit structured public track metadata; never execute scripts."""
+    def __init__(self):
+        super().__init__()
+        self.meta = {}
+        self.canonical = ""
+        self.scripts = []
+        self._parts = None
+
+    def handle_starttag(self, name, attrs):
+        fields = dict(attrs)
+        if name == "meta":
+            key = fields.get("property") or fields.get("name")
+            if key and fields.get("content"):
+                self.meta.setdefault(key.lower(), fields["content"])
+        elif name == "link" and fields.get("rel", "").lower() == "canonical":
+            self.canonical = fields.get("href", "")
+        elif name == "script" and fields.get("type", "").lower() == "application/ld+json":
+            self._parts = []
+
+    def handle_data(self, data):
+        if self._parts is not None:
+            self._parts.append(data)
+
+    def handle_endtag(self, name):
+        if name == "script" and self._parts is not None:
+            self.scripts.append("".join(self._parts))
+            self._parts = None
+
+
+def _track_page_album(html, track):
+    from spotify_source import spotify_url
+    parser = _TrackPage()
+    parser.feed(html)
+    canonical = track["url"]
+    verified = any((parsed := spotify_url(url)) and parsed == (canonical, "single")
+                   for url in (parser.canonical, parser.meta.get("og:url", "")))
+    # JSON-LD MusicRecording entities can contain an exact MusicAlbum name or
+    # an album identifier. Reject unrelated recording nodes and collection data.
+    for script in parser.scripts:
+        try:
+            nodes = [json.loads(script)]
+        except (ValueError, TypeError):
+            continue
+        for _ in range(200):
+            if not nodes:
+                break
+            node = nodes.pop()
+            if isinstance(node, list):
+                nodes.extend(node[:100])
+                continue
+            if not isinstance(node, dict):
+                continue
+            if "@graph" in node:
+                nodes.append(node["@graph"])
+            types = node.get("@type") or []
+            if isinstance(types, str):
+                types = [types]
+            if "MusicRecording" not in types:
+                continue
+            identifier = node.get("url") or node.get("@id")
+            node_verified = False
+            if identifier and isinstance(identifier, str):
+                parsed = spotify_url(identifier)
+                if parsed:
+                    if parsed != (canonical, "single"):
+                        continue
+                    node_verified = True
+                elif identifier.startswith("spotify:track:"):
+                    if identifier.rsplit(":", 1)[-1] != canonical.rsplit("/", 1)[-1]:
+                        continue
+                    node_verified = True
+            if not (verified or node_verified):
+                continue
+            if not node.get("name") or similar(base_title(node["name"]), base_title(track.get("title"))) < .85:
+                continue
+            if name := _album_name(node):
+                return name, ""
+            if link := _album_link(node):
+                return "", link
+    if verified:
+        # The Open Graph music:album field is an album link, not a title.
+        return (_album_text(parser.meta.get("music:album:name")),
+                _spotify_album_link(parser.meta.get("music:album")))
+    return "", ""
+
+
+def _album_from_link(link):
+    link = _spotify_album_link(link)
+    if not link:
+        return ""
+    album_id = link.rsplit("/", 1)[-1]
+    try:
+        entity = parse_embed(_read_https("https://open.spotify.com/embed/album/" + album_id,
+                                         "/embed/").decode("utf-8", "replace"))
+        kind = entity.get("type") or entity.get("__typename")
+        if kind and str(kind).casefold() != "album":
+            return ""
+        value = entity.get("uri") or entity.get("id")
+        if value and (actual := _spotify_album_link(str(value))) and actual != link:
+            return ""
+        return _album_text(entity.get("name") or entity.get("title"))
+    except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError):
+        # First-party oEmbed can expose the album title if the embed is absent.
+        try:
+            url = "https://open.spotify.com/oembed?" + urlencode({"url": link})
+            data = json.loads(_read_https(url, "/oembed", limit=128 * 1024))
+            if isinstance(data, dict) and data.get("provider_name") == "Spotify":
+                return _album_text(data.get("title"))
+        except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError):
+            pass
+    return ""
 
 
 def _song(item, canonical, album="", cover=""):
@@ -150,9 +304,11 @@ def _song(item, canonical, album="", cover=""):
     if not isinstance(explicit, bool):
         explicit = item.get("explicit")
     credits = _artist_credits(item.get("artists"))
+    album_link = _album_link(item)
     return {
         "url": canonical, "title": title, "artist": artist,
         **({"artist_credits": credits} if credits else {}),
+        **({"album_url": album_link} if album_link else {}),
         "album": _album_name(item) or album,
         "duration_ms": duration_ms, "explicit": explicit if isinstance(explicit, bool) else None,
         "thumbnail": _cover(item) or cover,
@@ -399,7 +555,7 @@ def _enrich_playlist_track(track):
         except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError):
             pass
     result = dict(track)
-    for key in ("album", "thumbnail", "release_date", "track_number", "isrc"):
+    for key in ("album", "album_url", "thumbnail", "release_date", "track_number", "isrc"):
         if details.get(key):
             result[key] = details[key]
     if details.get("artist"):
@@ -588,6 +744,62 @@ class YoutubeMatchProvider:
         output = output[:maximum]
         self.eligible_ids.update(row["id"] for row in output)
         return output
+
+    def resolve_album(self, track, selected):
+        """Recover missing album names from first-party Spotify release metadata.
+
+        A verified catalog release from the selected recording is the last
+        resort; never use a playlist, uploader or video title as the album.
+        """
+        if track.get("album"):
+            return track
+        album = _album_from_link(track.get("album_url"))
+        if not album:
+            from spotify_source import spotify_url
+            parsed = spotify_url(track.get("url", ""))
+            if parsed and parsed[1] == "single":
+                try:
+                    page = _read_https(parsed[0], "/track/").decode("utf-8", "replace")
+                    album, link = _track_page_album(page, track)
+                    if not album and link:
+                        album = _album_from_link(link)
+                except (ValueError, OSError, TypeError, KeyError, json.JSONDecodeError):
+                    pass
+        if album:
+            return dict(track, album=album, album_source="spotify-release")
+        # For a recording that passed the matcher, the structured music
+        # fields can identify its release even when Spotify omits this data.
+        # This is not a claim that the two platforms use the same edition.
+        candidate_id = selected.get("id", "")
+        video_id = candidate_id.removeprefix("yt:")
+        if (candidate_id not in self.eligible_ids or not _VIDEO_ID.fullmatch(video_id)
+                or selected.get("match_stage") not in (1, 2)):
+            return track
+        try:
+            from app import yt_options
+            options = yt_options(skip_download=True, noplaylist=True, extract_flat=False,
+                                 ignoreerrors=True, socket_timeout=12, retries=1, extractor_retries=0)
+            with yt_dlp.YoutubeDL(options) as downloader:
+                detail = downloader.extract_info(
+                    "https://www.youtube.com/watch?v=" + video_id, download=False)
+            if not isinstance(detail, dict) or detail.get("id") != video_id:
+                return track
+            candidate = _candidate_for_track(detail, track)
+            structured_title = detail.get("track") or (candidate or {}).get("title")
+            credited = _artist(detail.get("artists") or detail.get("artist"))
+            credits = [track.get("artist")] + list(track.get("artist_credits") or [])
+            if (not candidate or not structured_title or not credited
+                    or not any(_same_artist(credited, name) for name in credits)
+                    or base_title(structured_title) != base_title(track.get("title"))):
+                return track
+            best = rank_online_matches(track, [candidate]).get("best")
+            if (best and best["match_stage"] in (1, 2) and best["duration_gap"] is not None
+                    and best["duration_gap"] <= 3.5):
+                if album := _album_text(detail.get("album")):
+                    return dict(track, album=album, album_source="verified-audio-catalog")
+        except (yt_dlp.utils.DownloadError, OSError, ValueError, TypeError):
+            pass
+        return track
 
     def fetch_candidate(self, candidate_id, destination, stopped):
         if not isinstance(candidate_id, str) or candidate_id not in self.eligible_ids:

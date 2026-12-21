@@ -291,10 +291,14 @@ def _spotify_metadata(tags_data, entry, detail):
     if not spotify:
         return False, _musicbrainz_match(tags_data["title"], tags_data["artist"])
     matched = None
+    tags_data["album_source"] = ((detail or {}).get("album_source") or
+                                 (entry or {}).get("album_source") or "spotify") if tags_data["album"] else None
     if not tags_data["album"] and tags_data["artist"]:
         matched = _musicbrainz_match(tags_data["title"], tags_data["artist"])
         if matched:
             tags_data["album"] = matched.get("album") or tags_data["album"]
+            if tags_data["album"]:
+                tags_data["album_source"] = "musicbrainz"
             if not tags_data["year"]:
                 tags_data["year"] = matched.get("year")
             tags_data["match"] = "spotify+musicbrainz"

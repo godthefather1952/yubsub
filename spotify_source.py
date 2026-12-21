@@ -153,6 +153,9 @@ def normalize_preview(data, link, mode, maximum):
                        "metadata_source": _clean(item.get("metadata_source")),
                        "release_date": _clean(item.get("release_date")),
                        "track_number": item.get("track_number")})
+        album_ref = spotify_url(str(item.get("album_url") or ""))
+        if album_ref and album_ref[1] == "album":
+            tracks[-1]["album_url"] = album_ref[0]
         if isinstance(item.get("artist_credits"), list):
             credits = [_clean(value) for value in item["artist_credits"][:12]
                        if isinstance(value, str) and value.strip()]
@@ -346,6 +349,7 @@ def run_spotify_job(job, provider_factory=None):
                              for row in {row["url"]: row for row in entries}.values()}
         ready = []
         matching_diagnostics = []
+        album_notes = []
         total_size = 0
         for index, track in enumerate(entries, 1):
             backend.check_cancel(job)
@@ -394,6 +398,18 @@ def run_spotify_job(job, provider_factory=None):
                 art_report = {"title": name, "embedded": False,
                               "source": None, "reason": ""}
                 if job.get("metadata", True):
+                    # Resolve missing album labels independently of artwork.
+                    # A failed release lookup must never suppress existing tags.
+                    if not track.get("album"):
+                        resolve_album = getattr(provider, "resolve_album", None)
+                        if callable(resolve_album):
+                            try:
+                                resolved = resolve_album(track, selected)
+                                if isinstance(resolved, dict) and resolved.get("album"):
+                                    track = resolved
+                            except Exception as exc:
+                                backend.app.logger.warning("Spotify album lookup failed: %s", exc)
+                    backend.check_cancel(job)
                     try:
                         # Spotify is the authority; never use a YouTube
                         # thumbnail or the playlist cover as album artwork.
@@ -401,6 +417,7 @@ def run_spotify_job(job, provider_factory=None):
                             "title": track["title"],
                             "artist": track["artist"] or selected.get("artist", ""),
                             "album": track["album"], "thumbnail": track["thumbnail"],
+                            "album_source": track.get("album_source") or "spotify",
                             "release_date": track.get("release_date"),
                             "track_number": track.get("track_number"),
                             "metadata_source": track.get("metadata_source") or "spotify-embed",
@@ -414,6 +431,10 @@ def run_spotify_job(job, provider_factory=None):
                             art_report["reason"] = tagged.get("art_reason") or (
                                 "Cover not verified in output audio" if art_report["source"]
                                 else "No verified Spotify or MusicBrainz cover available")
+                        if not tagged.get("album"):
+                            album_notes.append(name + ": no verified album name available")
+                        elif tagged.get("album_source") in ("verified-audio-catalog", "musicbrainz"):
+                            album_notes.append(name + ": " + tagged["album"] + " (" + tagged["album_source"] + "; Spotify release not confirmed)")
                         with backend.LOCK:
                             job.setdefault("tagged", []).append(tagged)
                     except Exception as exc:
@@ -473,6 +494,8 @@ def run_spotify_job(job, provider_factory=None):
             if matching_diagnostics:
                 bundle.writestr("matching-diagnostics.json", json.dumps(
                     matching_diagnostics, ensure_ascii=False, indent=2))
+            if album_notes:
+                bundle.writestr("album-metadata.txt", "\n".join(album_notes) + "\n")
             missing = [item for item in job.get("artwork", [])
                        if not item["embedded"]]
             if missing:
