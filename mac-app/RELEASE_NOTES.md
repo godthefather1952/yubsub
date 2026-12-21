@@ -1,27 +1,29 @@
-# YUBSUB Desktop v0.7.1 — YouTube and Spotify
+# YUBSUB Desktop v0.8.0 — SoundCloud and a new look
 
-## Included features
-- YouTube single-video and playlist conversion.
-- Spotify public track, album and playlist metadata with automatic recording
-  matching and no approval prompts.
-- Authorized YouTube audio, MP3/FLAC/WAV, numbered ZIP playlists,
-  artist/album/title tags and available per-track cover art.
-- Native Mac Paste and Save As, secure update checks and existing Windows
-  and ChromeOS desktop workflows.
+## New
+- SoundCloud tracks, sets, Discover playlists and share links, exported as MP3,
+  FLAC or WAV with artwork. The Album field is left blank.
+- Better Spotify matching, including non-Latin titles and collaborations. If one
+  verified recording fails to download, YUBSUB tries another.
+- Missing Spotify album names are looked up separately from artwork.
+- Animated dot background that follows the pointer, smoother format and bitrate
+  sliders, and a playlist preview you can scroll through.
+- Windows and Linux: a soft bounce at the top and bottom of the page.
 
-## Update
-- Restores the proven v0.6.2 feature set and removes an unsupported experimental
-  third music-link integration.
-- Replaces the retired v0.7.0 public desktop update with v0.7.1.
+## Fixed
+- Spotify songs with a percent sign or brackets in the title now download.
+- Songs that cannot be downloaded are listed simply as "Song failed".
 
 ## Important
+- Spotify links identify songs; the audio comes from matching YouTube recordings,
+  so an occasional match may be a different recording.
 - No protected Spotify stream extraction or decryption.
 - Download only audio you own or are permitted to save.
-- Recording availability can vary; converting audio to FLAC cannot
-  recover lost fidelity. WAV artwork display depends on the player.
+- Converting audio to FLAC cannot recover lost fidelity. WAV artwork display
+  depends on the player.
 - Updates remain signed and require the user's approval.
 
 ## Rollback
-- [macOS v0.6.2](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.6.2)
-- [Windows v0.6.2](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.6.2)
-- [ChromeOS v0.6.2](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.6.2)
+- [macOS v0.7.1](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.7.1)
+- [Windows v0.7.1](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.7.1)
+- [Linux and ChromeOS v0.7.1](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.7.1)

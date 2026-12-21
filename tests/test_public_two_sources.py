@@ -24,7 +24,7 @@ def test_web_and_desktop_no_apple_music_controls():
         assert marker not in ui
     assert 'value="spotify"' in ui
     assert 'value="youtube"' in ui
-    assert "v0.7.1" in ui
+    assert "v0.8.0" in ui
 
 def test_spotify_auto_approval_and_formats():
     class Provider:
@@ -39,6 +39,6 @@ def test_spotify_auto_approval_and_formats():
 
 def test_platform_versions():
     assert [(ROOT / d / "VERSION").read_text().strip()
-            for d in ("mac-app", "windows-app", "chromeos-app")] == ["0.7.1"] * 3
-    assert "v0.7.1" in (ROOT / "mac_app.py").read_text()
-    assert "v0.7.1" in (ROOT / "chromeos_app.py").read_text()
+            for d in ("mac-app", "windows-app", "chromeos-app")] == ["0.8.0"] * 3
+    assert "v0.8.0" in (ROOT / "mac_app.py").read_text()
+    assert "v0.8.0" in (ROOT / "chromeos_app.py").read_text()

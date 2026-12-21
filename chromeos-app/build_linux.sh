@@ -91,8 +91,8 @@ Priority: optional
 Architecture: $ARCH
 Maintainer: YUBSUB by 2.wav <noreply@github.com>
 Depends: ffmpeg (>= 4.4), xdg-utils, ca-certificates, libc6 (>= 2.35)
-Description: YUBSUB local YouTube playlist and audio converter for ChromeOS
- YUBSUB runs locally inside the Chromebook Debian Linux environment.
+Description: YUBSUB local playlist and audio converter for Linux and ChromeOS
+ YUBSUB runs locally on Debian-based Linux, including Linux on ChromeOS.
  Convert authorized single videos and playlists to MP3 and FLAC using a
  bundled Python engine and Deno runtime. No separate Python installation.
 EOF
