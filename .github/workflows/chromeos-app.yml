@@ -82,7 +82,21 @@ jobs:
           dpkg-deb --contents "$deb" | grep '/usr/share/icons/hicolor/256x256/apps/yubsub.png'
           sha256sum "$deb"
 
+      # Release-branch test builds go to one unpublished draft instead of using
+      # Actions artifact storage. The draft must already exist.
+      - name: Add test build to the unpublished draft release
+        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="desktop-test-${GITHUB_REF_NAME#release/}"
+          test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true"
+          gh release upload "$tag" dist/chromeos/*.deb --repo "$GITHUB_REPOSITORY" --clobber
+
       - name: Upload ChromeOS .deb for testing
+        if: ${{ !(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')) }}
         uses: actions/upload-artifact@v4
         with:
           name: YUBSUB-ChromeOS-${{ matrix.arch }}
