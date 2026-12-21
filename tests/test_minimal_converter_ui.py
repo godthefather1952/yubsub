@@ -128,3 +128,23 @@ def test_requested_intro_waveform_and_footer_copy_are_removed():
     for removed in ('Your favorite collection, without the chaos', 'class="art"', 'class="legal"'):
         assert removed not in ui
     assert 'class="footerlogo"' in ui
+
+
+def test_background_dots_ease_toward_pointer_without_blocking_controls():
+    ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    assert '<canvas id="dot-field" aria-hidden="true"></canvas>' in ui
+    assert '#dot-field{position:fixed;inset:0;z-index:-1;' in ui
+    assert 'height:100%;pointer-events:none}' in ui
+    assert 'const CATCH_UP=2.1;' in ui
+    # Over the converter card, the round glow grows just past its sides.
+    assert 'size=box.width/2+SPILL;' in ui
+    assert 'matchMedia("(prefers-reduced-motion: reduce)")' in ui
+    assert 'document.addEventListener("visibilitychange",sync)' in ui
+
+
+def test_page_ends_bounce_softly_without_moving_the_background():
+    ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    assert ui.index('id="dot-field"') < ui.index('<div id="page">') < ui.index('<div class="container">')
+    assert 'root.style.overscrollBehaviorY="none";' in ui
+    assert 'if(calm.matches)return;' in ui
+    assert 'page.style.transform="";return;' in ui

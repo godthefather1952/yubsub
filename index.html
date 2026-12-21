@@ -13,6 +13,7 @@
     html{scroll-behavior:smooth}
     body{margin:0;min-height:100vh;color:var(--white);background:var(--bg);overflow-x:hidden}
     body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(circle at 13% 20%,#46402027,transparent 38%),radial-gradient(circle at 88% 80%,#48413713,transparent 36%)}
+    #dot-field{position:fixed;inset:0;z-index:-1;width:100%;height:100%;pointer-events:none}
     button,input,select{font:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.58}a{color:inherit}
     ::selection{background:var(--yellow);color:#161616}
     .container{max-width:1260px;margin:auto;padding:0 clamp(20px,4.5vw,58px)}
@@ -160,6 +161,8 @@
   </style>
 </head>
 <body>
+  <canvas id="dot-field" aria-hidden="true"></canvas>
+  <div id="page">
   <div class="container">
     <header class="mast">
       <a class="brand" href="/" aria-label="YUBSUB home">
@@ -270,6 +273,7 @@
     <div class="footerlogo">yubsub<em>.</em> <span style="color:#979791;font-size:10px;font-weight:700">BY 2.WAV</span></div>
 
   </footer>
+  </div>
   <script src="static/config.js"></script>
   <script>
     (() => {
@@ -729,6 +733,116 @@
       if(!NEEDS_API) fetch(apiUrl("/api/health"),{cache:"no-store"}).then(r=>r.json()).then(info=>{
         if(!info.ok){el("system").textContent="SETUP NEEDED";error("Converter setup is incomplete: FFmpeg and Deno 2.3+ (or Node 22+) must be installed. See the GitHub README.");}
       }).catch(()=>{el("system").textContent="OFFLINE";error("The converter API is offline or unreachable. Start the local app server or check the deployed API URL and CORS configuration.");});
+    })();
+  </script>
+  <script>
+    // Decorative background: a dot field whose glow eases toward the pointer
+    // and floats gently when idle. Purely visual; never intercepts input.
+    (() => {
+      "use strict";
+      const canvas=document.getElementById("dot-field"), ctx=canvas?.getContext("2d");
+      if(!ctx)return;
+      const CATCH_UP=2.1;             // seconds to cover ~98% of the distance
+      const PULL=5.83/CATCH_UP;       // critically damped: eases in and out, no overshoot
+      const GAP=24, RADIUS=190, FLOAT=32, SPILL=215;
+      const studio=document.querySelector(".workspace");
+      const calm=matchMedia("(prefers-reduced-motion: reduce)");
+      let w=0,h=0,x=0,y=0,vx=0,vy=0,reach=RADIUS,vr=0,idle=1,pointer=null,frame=0,last=0,time=0;
+      function draw(){
+        ctx.clearRect(0,0,w,h);
+        ctx.fillStyle="#fbe052";
+        const radius=reach+RADIUS*.14*idle*Math.sin(time*1.5);
+        // Over the card, stay bright past its edges and through its drop shadow.
+        const spread=Math.max(0,Math.min(1,(reach-RADIUS)/200));
+        for(let b=GAP/2;b<h;b+=GAP)for(let a=GAP/2;a<w;a+=GAP){
+          const dx=a-x, dy=b-y, d=Math.hypot(dx,dy)||1, near=Math.min(1,Math.max(0,1-d/radius)*(1+.75*spread));
+          const glow=near*near*(3-2*near), push=glow*13/d, size=2.1+glow*3.6;
+          ctx.globalAlpha=.04+.035*(1+Math.sin(a*.017+b*.023-time*.8))+(.5+.3*spread)*glow;
+          if(glow){ctx.beginPath();ctx.arc(a+dx*push,b+dy*push,size/2,0,7);ctx.fill();}
+          else ctx.fillRect(a-1,b-1,2,2);
+        }
+      }
+      function step(now){
+        const dt=Math.min(.04,Math.max(0,(now-last)/1000));
+        last=now;time+=dt;
+        let goal=pointer||[w*(.5+.38*Math.sin(time*.22)),h*(.62+.28*Math.cos(time*.29))], size=RADIUS;
+        const box=pointer&&studio?.getBoundingClientRect();
+        if(box&&pointer[0]>=box.left&&pointer[0]<=box.right&&pointer[1]>=box.top&&pointer[1]<=box.bottom){
+          // The card hides the normal glow, so grow the circle just past its
+          // sides, centered between the pointer and the middle of the card.
+          const top=Math.max(0,box.top), bottom=Math.min(h,box.bottom);
+          size=box.width/2+SPILL;
+          goal=[pointer[0]*.35+(box.left+box.right)*.325,pointer[1]*.5+(top+bottom)*.25];
+        }
+        vr+=(PULL*PULL*(size-reach)-2*PULL*vr)*dt;reach+=vr*dt;
+        vx+=(PULL*PULL*(goal[0]+FLOAT*Math.sin(time*1.1)-x)-2*PULL*vx)*dt;
+        vy+=(PULL*PULL*(goal[1]+FLOAT*.8*Math.sin(time*1.6+1)-y)-2*PULL*vy)*dt;
+        x+=vx*dt;y+=vy*dt;
+        idle+=(1/(1+(Math.hypot(vx,vy)/160)**2)-idle)*Math.min(1,dt*2.5);
+        draw();
+        frame=requestAnimationFrame(step);
+      }
+      function sync(){
+        cancelAnimationFrame(frame);
+        if(calm.matches)draw();
+        else if(!document.hidden){last=performance.now();frame=requestAnimationFrame(step);}
+      }
+      function resize(){
+        const first=!w, scale=Math.min(1.5,devicePixelRatio||1);
+        w=innerWidth;h=innerHeight;
+        canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+        ctx.setTransform(scale,0,0,scale,0,0);
+        if(first){x=w*.3;y=h*.8;}
+        draw();
+      }
+      addEventListener("resize",resize);
+      addEventListener("pointermove",event=>{pointer=[event.clientX,event.clientY];},{passive:true});
+      document.documentElement.addEventListener("pointerleave",()=>{pointer=null;});
+      document.addEventListener("visibilitychange",sync);
+      calm.addEventListener("change",sync);
+      resize();sync();
+    })();
+  </script>
+  <script>
+    // Soft bounce when wheel or trackpad scrolling reaches either end of the page.
+    (() => {
+      "use strict";
+      const page=document.getElementById("page"), root=document.documentElement;
+      // macOS already provides its own elastic scrolling.
+      if(!page||/Mac/.test(navigator.platform||""))return;
+      root.style.overscrollBehaviorY="none";
+      const calm=matchMedia("(prefers-reduced-motion: reduce)");
+      const STIFF=11, MAX=44;         // spring speed, and furthest travel in pixels
+      let offset=0, speed=0, frame=0, last=0, wheelAt=-1000, seenY=scrollY, seenAt=performance.now();
+      const atTop=()=>scrollY<=0, atEnd=()=>scrollY+innerHeight>=root.scrollHeight-1;
+      function step(now){
+        const dt=Math.min(.032,Math.max(0,(now-last)/1000));
+        last=now;
+        speed+=(-STIFF*STIFF*offset-2*STIFF*speed)*dt;
+        offset=Math.max(-MAX,Math.min(MAX,offset+speed*dt));
+        if(Math.abs(offset)<.2&&Math.abs(speed)<4){offset=speed=0;frame=0;page.style.transform="";return;}
+        page.style.transform="translateY("+offset.toFixed(2)+"px)";
+        frame=requestAnimationFrame(step);
+      }
+      function nudge(amount){
+        if(calm.matches)return;
+        // Resistance grows with distance, so repeated scrolling never yanks the page.
+        speed=Math.max(-900,Math.min(900,speed+amount*(1-Math.min(1,Math.abs(offset)/MAX))));
+        if(!frame){last=performance.now();frame=requestAnimationFrame(step);}
+      }
+      addEventListener("wheel",event=>{
+        if(event.ctrlKey||event.defaultPrevented||!event.deltaY)return;
+        wheelAt=performance.now();
+        const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?innerHeight:1);
+        if((pixels<0&&atTop())||(pixels>0&&atEnd()))nudge(-Math.max(-120,Math.min(120,pixels))*5);
+      },{passive:true});
+      // Arriving at an end with momentum also gives one gentle bounce.
+      addEventListener("scroll",()=>{
+        const now=performance.now(), y=scrollY, rate=(y-seenY)/Math.max(8,now-seenAt)*1000;
+        const arrived=y!==seenY&&((rate<0&&atTop())||(rate>0&&atEnd()));
+        seenY=y;seenAt=now;
+        if(arrived&&now-wheelAt<600)nudge(-Math.sign(rate)*Math.min(700,250+Math.abs(rate)*.25));
+      },{passive:true});
     })();
   </script>
 </body>
