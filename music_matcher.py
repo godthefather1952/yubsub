@@ -59,7 +59,7 @@ def normalize(value):
 
 
 def version_tags(title, version=None):
-    title = unicodedata.normalize("NFKC", str(title or ""))
+    title = unicodedata.normalize("NFKC", str(title or "")).translate(str.maketrans("【】", "[]"))
     pieces = [a or b for a, b in BRACKETS.findall(title)]
     tail = TAIL.search(title)
     if tail:
@@ -71,7 +71,7 @@ def version_tags(title, version=None):
 
 
 def base_title(title):
-    title = unicodedata.normalize("NFKC", str(title or ""))
+    title = unicodedata.normalize("NFKC", str(title or "")).translate(str.maketrans("【】", "[]"))
     def strip_if_version(match):
         p = match.group(1) or match.group(2)
         return " " if (FEAT.search(p) or PRESENTATION.fullmatch(p.strip()) or
@@ -239,7 +239,7 @@ def _script_kind(text):
 def _bilingual_titles(title):
     # Accept a literal parenthesized alternate-script title supplied by the
     # source; do not invent translations or drop same-script subtitles.
-    title = unicodedata.normalize("NFKC", str(title or ""))
+    title = unicodedata.normalize("NFKC", str(title or "")).translate(str.maketrans("【】", "[]"))
     match = re.fullmatch(r"(.+?)\s*[\(\[]([^\(\)\[\]]+)[\)\]]\s*", title)
     if not match:
         return set()
@@ -259,9 +259,16 @@ def rank_online_matches(reference, candidates, limit=5):
     title = reference.get("title")
     base = base_title(title)
     artist = primary_artist(reference.get("artist") or reference.get("artists"))
+    credits = {primary_artist(value) for value in reference.get("artist_credits", [])
+               if isinstance(value, str)} if isinstance(reference.get("artist_credits"), list) else set()
     seen, scored = set(), []
     for candidate in candidates[:MAX_CANDIDATES]:
-        row = grade(reference, candidate)
+        other_artist = primary_artist(candidate.get("artist") or candidate.get("artists")) if isinstance(candidate, dict) else ""
+        collaborator = bool(artist and other_artist and other_artist != artist and other_artist in credits)
+        # Only use an alternate artist credit actually supplied by Spotify.
+        # The title and duration must independently corroborate the recording.
+        matched_ref = dict(reference, artist=candidate.get("artist")) if collaborator else reference
+        row = grade(matched_ref, candidate)
         if not row or row["id"] in seen:
             continue
         seen.add(row["id"])
@@ -273,13 +280,15 @@ def rank_online_matches(reference, candidates, limit=5):
         # Version, duration, explicit edition and ISRC conflicts always win.
         conflicts = [reason for reason in row["reasons"]
                      if reason != "Different track title"]
-        if not artist or artist != other_artist:
+        if not artist or (artist != other_artist and not collaborator):
             if "Different primary artist" not in conflicts:
                 conflicts.append("Different primary artist")
+        if collaborator and (gap is None or gap > 3.5):
+            conflicts.append("Collaborating artist requires close duration evidence")
         stage = 0
         if not conflicts and base and other_base:
             if normalize(title) == normalize(other_title):
-                stage = 1
+                stage = 2 if collaborator else 1
             elif base == other_base:
                 stage = 2
             elif gap is not None and gap <= 2.0:

@@ -1,5 +1,8 @@
 """Regression coverage for the Spotify online staged matcher (no network)."""
 import unittest
+import tempfile
+import threading
+from pathlib import Path
 from unittest.mock import patch
 
 from music_matcher import normalize, rank_online_matches, select_match
@@ -121,10 +124,86 @@ class StagedMatchingTests(unittest.TestCase):
         with patch.object(online.yt_dlp, "YoutubeDL", FakeDownloader):
             provider = online.YoutubeMatchProvider()
             decision = spotify_source.match_track(provider, track())
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(sum(call.startswith("ytsearch") for call in calls), 3)
+        self.assertLessEqual(sum(call.startswith("https://") for call in calls), 4)
         self.assertEqual(decision["status"], "missing")
         self.assertIn("artist evidence", decision["reason"])
         self.assertFalse(provider.eligible_ids)
+
+
+    def test_full_metadata_recovers_artist_and_decorated_title(self):
+        calls = []
+        class FakeDownloader:
+            def __init__(self, options): pass
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def extract_info(self, query, download=False):
+                calls.append(query)
+                row = {"id":"abcdefghijk", "title":"Wonderful Song - official release",
+                       "channel":"Label", "duration":180}
+                if query.startswith("ytsearch"):
+                    return {"entries":[row]}
+                return dict(row, track="Wonderful Song", artist="Singer")
+        with patch.object(online.yt_dlp, "YoutubeDL", FakeDownloader):
+            provider = online.YoutubeMatchProvider()
+            result = spotify_source.match_track(provider, track())
+        self.assertEqual(result["status"], "auto", result)
+        self.assertEqual(result["best"]["id"], "yt:abcdefghijk")
+        self.assertEqual(sum(call.startswith("https://") for call in calls), 1)
+
+    def test_structured_track_cannot_hide_version(self):
+        row = online._youtube_candidate(
+            {"id":"abcdefghijk", "title":"Wonderful Song (Remix)",
+             "channel":"Label", "track":"Wonderful Song", "artist":"Singer", "duration":180}, "Singer")
+        self.assertEqual(rank_online_matches(track(), [row])["status"], "rejected")
+
+    def test_collaborator_credit_needs_matching_duration(self):
+        ref = track(artist_credits=["Singer", "Collaborator"])
+        row = online._candidate_for_track(
+            {"id":"abcdefghijk", "title":"Wonderful Song", "channel":"Collaborator - Topic",
+             "duration":180}, ref)
+        decision = rank_online_matches(ref, [row])
+        self.assertEqual(decision["status"], "auto")
+        self.assertEqual(decision["best"]["match_stage"], 2)
+        self.assertEqual(rank_online_matches(ref, [dict(row, duration_ms=190000)])["status"], "rejected")
+        self.assertEqual(rank_online_matches(ref, [dict(row, duration_ms=None)])["status"], "rejected")
+        self.assertEqual(rank_online_matches(track(), [row])["status"], "rejected")
+        metadata = online._song({"name":"Wonderful Song", "artists":[{"name":"Singer"},
+                                {"name":"Collaborator"}]}, "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+        self.assertEqual(metadata["artist_credits"], ["Singer", "Collaborator"])
+
+    def test_artist_after_title_and_japanese_brackets(self):
+        row = online._youtube_candidate(
+            {"id":"abcdefghijk", "title":"Wonderful Song | Singer【Official MV】",
+             "channel":"Label", "duration":180}, "Singer")
+        self.assertEqual(row["title"], "Wonderful Song")
+        self.assertEqual(rank_online_matches(track(), [row])["status"], "auto")
+        self.assertEqual(rank_online_matches(track(), [candidate("Wonderful Song【Remix】")])["status"], "rejected")
+
+    def test_failed_audio_source_retries_only_compatible_alternative(self):
+        class FakeProvider:
+            rank_candidates = lambda *args: None
+            def __init__(self): self.attempts = []
+            def fetch_candidate(self, ident, path, stopped):
+                self.attempts.append(ident)
+                if ident == "yt:abcdefghijk":
+                    path.write_bytes(b"partial")
+                    raise RuntimeError("The audio source did not produce one track.")
+                path.write_bytes(b"authorized test audio")
+        first = candidate()
+        second = candidate(cid="yt:12345678901")
+        wrong = candidate(cid="yt:00000000000", title="Wonderful Song (Remix)")
+        decision = rank_online_matches(track(), [first, second, wrong])
+        provider = FakeProvider()
+        # Force first ID irrespective of equal-scoring sort order.
+        with tempfile.TemporaryDirectory() as directory:
+            dest = Path(directory) / "song.source"
+            first_row = next(row for row in decision["candidates"] if row["id"] == first["id"])
+            selected = spotify_source._fetch_ranked_audio(provider, first_row, decision,
+                                                           dest, threading.Event())
+            self.assertEqual(selected["id"], second["id"])
+            self.assertEqual(provider.attempts, [first["id"], second["id"]])
+            self.assertEqual(dest.read_bytes(), b"authorized test audio")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ from urllib.request import Request, urlopen
 import yt_dlp
 
 from music_matcher import (base_title, normalize, primary_artist, similar,
-                           rank_online_matches, MAX_CANDIDATES)
+                           rank_online_matches, MAX_CANDIDATES, version_tags, seconds, TAGS)
 
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}\Z")
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
@@ -97,6 +97,13 @@ def _artist(artists):
     return ""
 
 
+def _artist_credits(value):
+    # Never split a textual artist name on commas or ampersands.
+    if not isinstance(value, list):
+        return []
+    return list(dict.fromkeys(name for item in value[:12] if (name := _artist(item))))
+
+
 def _cover(entity):
     """Use a track's release art rather than a playlist's generic cover."""
     for candidate in (entity, entity.get("album") or {}, entity.get("albumOfTrack") or {}):
@@ -139,8 +146,10 @@ def _song(item, canonical, album="", cover=""):
     explicit = item.get("isExplicit")
     if not isinstance(explicit, bool):
         explicit = item.get("explicit")
+    credits = _artist_credits(item.get("artists"))
     return {
         "url": canonical, "title": title, "artist": artist,
+        **({"artist_credits": credits} if credits else {}),
         "album": _album_name(item) or album,
         "duration_ms": duration_ms, "explicit": explicit if isinstance(explicit, bool) else None,
         "thumbnail": _cover(item) or cover,
@@ -219,15 +228,20 @@ def _same_artist(left, right):
 
 
 def _clean_youtube_title(title, reference_artist):
-    title = unicodedata.normalize("NFKC", str(title or "")).strip()
+    title = unicodedata.normalize("NFKC", str(title or "")).translate(str.maketrans("【】", "[]")).strip()
     while (cleaned := _LABELS.sub("", title).strip()) != title:
         title = cleaned
     # Preserve version descriptors. Split only an artist prefix corroborated
     # by the reference, including explicit guest credits and Unicode names.
-    splits = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
-    if len(splits) == 2 and (
-            not reference_artist or _same_artist(splits[0], reference_artist)):
-        return splits[1], splits[0]
+    splits = re.split(r"\s+[-–—|]\s+|\s*:\s+", title, maxsplit=1)
+    if len(splits) == 2:
+        if not reference_artist or _same_artist(splits[0], reference_artist):
+            return splits[1], splits[0]
+        if _same_artist(splits[1], reference_artist):
+            return splits[0], splits[1]
+    bracket = re.match(r"^\[([^\]]+)\]\s*(.+)$", title)
+    if bracket and _same_artist(bracket.group(1), reference_artist):
+        return bracket.group(2), bracket.group(1)
     return title, ""
 
 
@@ -243,7 +257,9 @@ def _youtube_candidate(raw, artist):
                             "", channel, flags=re.I)
     if channel_artist.lower().endswith("vevo"):
         channel_artist = channel_artist[:-4]
-    credited = _artist(raw.get("artists") or raw.get("artist"))
+    raw_credits = _artist_credits(raw.get("artists"))
+    credited = next((name for name in raw_credits if _same_artist(name, artist)),
+                    _artist(raw.get("artists") or raw.get("artist")))
     trusted_artist = ""
     # If the source supplies an explicit conflicting credit, never relabel it
     # as the requested artist, even if the video title looks similar.
@@ -269,6 +285,15 @@ def _youtube_candidate(raw, artist):
         trusted_artist = channel_artist
     if not trusted_artist:
         return None
+    # Full extractor results sometimes supply an unambiguous catalog track
+    # title independently of the decorated video title. Never hide a version
+    # conflict declared by the actual video.
+    structured_title = raw.get("track")
+    if (isinstance(structured_title, str) and _same_artist(credited, artist)
+            and not (version_tags(title) - version_tags(structured_title))
+            and not ({k for k, rule in TAGS.items() if rule.search(normalize(title))}
+                     - {k for k, rule in TAGS.items() if rule.search(normalize(structured_title))})):
+        title = structured_title
     try:
         duration = raw.get("duration")
         duration_ms = round(float(duration) * 1000) if duration is not None else None
@@ -284,6 +309,41 @@ def _youtube_candidate(raw, artist):
         "explicit": raw.get("explicit") if isinstance(raw.get("explicit"), bool) else None,
         "source": "YouTube", "channel": channel[:230],
     }
+
+
+def _candidate_for_track(raw, track):
+    artist = str(track.get("artist") or "")
+    credits = track.get("artist_credits") or []
+    names = [artist] + [name for name in credits[:12] if isinstance(name, str)]
+    for name in dict.fromkeys(names):
+        candidate = _youtube_candidate(raw, name)
+        if candidate:
+            return candidate
+    return None
+
+
+def _detail_priority(raw, track):
+    """Shortlist metadata-only lookups, never authorize a download here."""
+    if not isinstance(raw, dict) or not _VIDEO_ID.fullmatch(str(raw.get("id") or "")):
+        return None
+    title = str(raw.get("title") or "")
+    wanted = base_title(track.get("title"))
+    visible = base_title(title)
+    if not wanted or not visible:
+        return None
+    # Exclude clearly incompatible durations before expensive lookups.
+    reference_duration = seconds(track)
+    raw_duration = seconds({"duration_seconds": raw.get("duration")})
+    if reference_duration is not None and raw_duration is not None:
+        if abs(reference_duration - raw_duration) > max(12, .06 * reference_duration):
+            return None
+    # A title that includes the requested track as a complete word sequence
+    # is worth inspecting; metadata verification still happens after lookup.
+    contained = (" " + wanted + " ") in (" " + visible + " ")
+    similarity = similar(wanted, visible)
+    if contained or similarity >= .65:
+        return (int(contained), similarity)
+    return None
 
 
 def _enrich_playlist_track(track):
@@ -331,6 +391,8 @@ def _enrich_playlist_track(track):
             result[key] = details[key]
     if details.get("artist"):
         result["artist"] = details["artist"]
+    if details.get("artist_credits"):
+        result["artist_credits"] = details["artist_credits"]
     if details.get("title"):
         result["title"] = details["title"]
     return result
@@ -404,16 +466,17 @@ class YoutubeMatchProvider:
             return []
         maximum = min(MAX_CANDIDATES, max_candidates)
         original = (artist + " " + title).strip()
-        simplified = (primary_artist(artist) + " " + base_title(title)).strip()
         # At most three searches and 40 distinct recording candidates. The
         # broad searches change the query, not the evidence needed to match.
+        collaborators = [name for name in track.get("artist_credits", [])
+                         if isinstance(name, str) and not _same_artist(name, artist)]
+        topic_query = ((collaborators[0] if collaborators else artist) + " "
+                       + base_title(title) + " topic").strip()
         queries = list(dict.fromkeys([
-            original + " official audio", original,
-            simplified if normalize(simplified) != normalize(original)
-            else (title + " " + artist).strip(),
+            original + " official audio", original, topic_query,
         ]))
         from app import yt_options
-        output, seen = [], set()
+        output, seen, raw_results = [], set(), {}
         raw_count, search_errors = 0, 0
         for index, query in enumerate(queries):
             count = min(_MAX_SEARCH if index < 2 else 10, maximum)
@@ -431,7 +494,9 @@ class YoutubeMatchProvider:
                 if not isinstance(raw, dict):
                     continue
                 raw_count += 1
-                parsed = _youtube_candidate(raw, artist)
+                if _VIDEO_ID.fullmatch(str(raw.get("id") or "")):
+                    raw_results.setdefault(raw["id"], raw)
+                parsed = _candidate_for_track(raw, track)
                 if parsed and parsed["id"] not in seen:
                     output.append(parsed)
                     seen.add(parsed["id"])
@@ -444,6 +509,35 @@ class YoutubeMatchProvider:
             elif output:
                 # Preserve the existing title-only oEmbed behavior.
                 break
+        # Flat search entries often omit artist and track metadata. Query at
+        # most four promising individual videos without downloading audio,
+        # and re-rank only the verified results. Do not penalize easy matches.
+        decision = rank_online_matches(track, output) if artist else {}
+        if artist and decision.get("status") != "auto":
+            shortlist = [(priority, video_id) for video_id, raw in raw_results.items()
+                         if (priority := _detail_priority(raw, track)) is not None]
+            shortlist.sort(reverse=True)
+            for _, video_id in shortlist[:4]:
+                try:
+                    options = yt_options(skip_download=True, noplaylist=True,
+                                         extract_flat=False, ignoreerrors=True,
+                                         socket_timeout=12, retries=1, extractor_retries=0)
+                    with yt_dlp.YoutubeDL(options) as downloader:
+                        detail = downloader.extract_info(
+                            "https://www.youtube.com/watch?v=" + video_id, download=False)
+                except (yt_dlp.utils.DownloadError, OSError):
+                    continue
+                if not isinstance(detail, dict) or detail.get("id") != video_id:
+                    continue
+                parsed = _candidate_for_track(detail, track)
+                output = [row for row in output if row["id"] != "yt:" + video_id]
+                if parsed:
+                    # Put enriched results first so the 40-row rank cap
+                    # cannot drop a recovered recording.
+                    output.insert(0, parsed)
+                decision = rank_online_matches(track, output)
+                if decision.get("status") == "auto":
+                    break
         if not output:
             self._search_reason = ("Search returned no results" if not raw_count else
                                    "Search results lacked matching artist evidence")

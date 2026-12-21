@@ -152,6 +152,11 @@ def normalize_preview(data, link, mode, maximum):
                        "metadata_source": _clean(item.get("metadata_source")),
                        "release_date": _clean(item.get("release_date")),
                        "track_number": item.get("track_number")})
+        if isinstance(item.get("artist_credits"), list):
+            credits = [_clean(value) for value in item["artist_credits"][:12]
+                       if isinstance(value, str) and value.strip()]
+            if credits:
+                tracks[-1]["artist_credits"] = credits
     if not tracks:
         raise ValueError("Source returned no valid tracks.")
     if mode == "single" and len(tracks) != 1:
@@ -214,6 +219,31 @@ def preview(link, maximum, include_matches=False, preview_limit=10):
                 track["match"] = {"status": "unavailable", "confidence": 0,
                                   "candidates": [], "reason": "Catalog search unavailable"}
     return result
+
+
+def _fetch_ranked_audio(provider, selected, ranked, destination, stopped):
+    """Retry only other already verified exact/title-variant online matches."""
+    choices = [selected]
+    if callable(getattr(provider, "rank_candidates", None)):
+        choices.extend(row for row in ranked.get("candidates", [])
+                       if row.get("id") != selected.get("id") and not row.get("rejected")
+                       and row.get("match_stage") in (1, 2)
+                       and (row.get("isrc_exact") or
+                            (row.get("duration_gap") is not None and row["duration_gap"] <= 3.5)))
+    for index, row in enumerate(choices[:3]):
+        if stopped.is_set():
+            raise InterruptedError("Audio download cancelled.")
+        try:
+            provider.fetch_candidate(row["id"], destination, stopped)
+            if not destination.is_file() or destination.stat().st_size == 0:
+                raise ValueError("The audio source returned an empty track.")
+            return row
+        except InterruptedError:
+            raise
+        except Exception:
+            destination.unlink(missing_ok=True)
+            if index + 1 >= min(len(choices), 3):
+                raise
 
 
 def transcode(source, target, fmt, bitrate):
@@ -306,10 +336,8 @@ def run_spotify_job(job, provider_factory=None):
                 # The match score is internal ranking data, not download
                 # progress. Keep the live status as the song title only.
                 backend.update(job, current=name)
-                provider.fetch_candidate(selected["id"], source, job["stop"])
+                selected = _fetch_ranked_audio(provider, selected, ranked, source, job["stop"])
                 backend.check_cancel(job)
-                if not source.is_file() or source.stat().st_size == 0:
-                    raise ValueError("The audio source returned an empty track.")
                 transcode(source, output, audio_format, job["quality"])
                 backend.check_cancel(job)
                 size = output.stat().st_size
