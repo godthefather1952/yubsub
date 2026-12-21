@@ -85,19 +85,24 @@ jobs:
           Copy-Item $portable release/
 
       - name: Save SoundCloud Windows test files as unpublished draft only
-        if: github.event_name == 'pull_request' && github.event.pull_request.number == 33 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/soundcloud-source-no-album'
+        if: (github.event_name == 'pull_request' && github.event.pull_request.number == 33 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/soundcloud-source-no-album') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/ui-windows-installer-2026-12-21')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET: ${{ github.event.pull_request.head.sha }}
+          TARGET: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           cd release
-          sha256sum *.exe *.zip > SHA256SUMS.txt
-          gh release create "soundcloud-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" *.exe *.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --draft --prerelease --latest=false --target "$TARGET" --title "YUBSUB SoundCloud TEST - Windows $GITHUB_RUN_ID" --notes "Unpublished test only. Do not publish."
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            sha256sum *.exe > SHA256SUMS.txt
+            gh release create "ui-windows-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" *.exe SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --draft --prerelease --latest=false --target "$TARGET" --title "YUBSUB UI TEST - Windows $GITHUB_RUN_ID" --notes "Unpublished UI test only. Do not publish."
+          else
+            sha256sum *.exe *.zip > SHA256SUMS.txt
+            gh release create "soundcloud-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" *.exe *.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --draft --prerelease --latest=false --target "$TARGET" --title "YUBSUB SoundCloud TEST - Windows $GITHUB_RUN_ID" --notes "Unpublished test only. Do not publish."
+          fi
 
       - name: Upload Windows executable and installer
-        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.number == 33 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/soundcloud-source-no-album') }}
+        if: ${{ !((github.event_name == 'pull_request' && github.event.pull_request.number == 33 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/soundcloud-source-no-album') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/ui-windows-installer-2026-12-21')) }}
         uses: actions/upload-artifact@v4
         with:
           name: YUBSUB-Windows-x64
