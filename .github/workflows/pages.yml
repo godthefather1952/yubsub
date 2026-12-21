@@ -1,15 +1,7 @@
 name: Publish YUBSUB to GitHub Pages
 
+# The website is retired: this only runs if started by hand.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - index.html
-      - CNAME
-      - static/index.html
-      - static/config.js
-      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
