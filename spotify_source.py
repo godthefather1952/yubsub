@@ -186,6 +186,9 @@ def match_track(provider, track):
                 "confidence": REVIEW if acceptable else 0,
                 "candidates": acceptable[:5],
                 "reason": "Selected closest matching recording from available audio."}
+    online_ranker = getattr(provider, "rank_candidates", None)
+    if callable(online_ranker):
+        return online_ranker(track, candidates)
     result = rank_matches(track, candidates)
     if result["status"] == "review" and result.get("best"):
         # Product behavior: choose the highest-ranked compatible recording,

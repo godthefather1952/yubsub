@@ -7,6 +7,9 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 
+# Only recognized presentation labels, never remix/live/version descriptors.
+PRESENTATION = re.compile(r"(?i)(?:official\s+)?(?:audio|music\s+video|video|mv|lyric(?:s)?(?:\s+video)?|visuali[sz]er)")
+
 AUTO = 93
 REVIEW = 72
 MAX_CANDIDATES = 40
@@ -34,15 +37,29 @@ FEAT = re.compile(r"\b(?:feat|ft|featuring)\.?\s+.+", re.I)
 
 
 def normalize(value):
-    value = unicodedata.normalize("NFKD", str(value or "")[:600].casefold())
-    value = "".join(c for c in value if not unicodedata.combining(c))
-    value = value.replace("&", " and ").replace("+", " and ")
-    value = value.replace("\u2019", "").replace("'", "").replace(chr(96), "")
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", value)).strip()
+    # Fold Latin accents without erasing other alphabets or meaningful marks
+    # (e.g. Japanese dakuten, Cyrillic й, Arabic/Indic vowel marks).
+    value = unicodedata.normalize("NFKD", unicodedata.normalize(
+        "NFKC", str(value or "")[:600]).casefold())
+    chars, latin = [], False
+    for char in value:
+        category = unicodedata.category(char)
+        if category.startswith("M"):
+            if chars and chars[-1] != " " and not latin:
+                chars.append(char)
+            continue
+        latin = "LATIN" in unicodedata.name(char, "")
+        if char.isalnum():
+            chars.append(char)
+        elif char in "&+":
+            chars.append(" and ")
+        elif char not in "\u2019'\x60":
+            chars.append(" ")
+    return " ".join(unicodedata.normalize("NFC", "".join(chars)).split())
 
 
 def version_tags(title, version=None):
-    title = str(title or "")
+    title = unicodedata.normalize("NFKC", str(title or ""))
     pieces = [a or b for a, b in BRACKETS.findall(title)]
     tail = TAIL.search(title)
     if tail:
@@ -54,13 +71,15 @@ def version_tags(title, version=None):
 
 
 def base_title(title):
-    title = str(title or "")
+    title = unicodedata.normalize("NFKC", str(title or ""))
     def strip_if_version(match):
         p = match.group(1) or match.group(2)
-        return " " if FEAT.search(p) or version_tags("(" + p + ")") else match.group(0)
+        return " " if (FEAT.search(p) or PRESENTATION.fullmatch(p.strip()) or
+                       version_tags("(" + p + ")")) else match.group(0)
     title = BRACKETS.sub(strip_if_version, title)
     tail = TAIL.search(title)
-    if tail and (FEAT.search(tail.group(1)) or version_tags(" - " + tail.group(1))):
+    if tail and (FEAT.search(tail.group(1)) or PRESENTATION.fullmatch(tail.group(1).strip())
+                 or version_tags(" - " + tail.group(1))):
         title = title[:tail.start()]
     title = re.sub(r"\s+\b(?:feat|ft|featuring)\.?\s+.*$", "", title, flags=re.I)
     return normalize(title)
@@ -74,6 +93,9 @@ def primary_artist(value):
         value = first.get("name") if isinstance(first, dict) else first
     # Keep comma/& within official artist names ("Tyler, The Creator",
     # "Earth, Wind & Fire"); only cut explicit guest-credit clauses.
+    value = unicodedata.normalize("NFKC", str(value or ""))
+    value = BRACKETS.sub(lambda match: " " if FEAT.match(
+        (match.group(1) or match.group(2)).strip()) else match.group(0), value)
     value = re.split(r"\s+(?:feat\.?|ft\.?|featuring|with)\s+",
                      str(value or ""), maxsplit=1, flags=re.I)[0]
     return normalize(value)
@@ -203,6 +225,103 @@ def rank_matches(reference, candidates, limit=5):
     return {"status": status, "confidence": best["score"], "margin": margin,
             "best": best if status != "rejected" else None,
             "candidates": scored[:limit], "reason": reason}
+
+
+def _script_kind(text):
+    """Distinguish explicitly supplied Latin/non-Latin aliases, not guesses."""
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return ""
+    latin = ["LATIN" in unicodedata.name(c, "") for c in letters]
+    return "latin" if all(latin) else "other" if not any(latin) else ""
+
+
+def _bilingual_titles(title):
+    # Accept a literal parenthesized alternate-script title supplied by the
+    # source; do not invent translations or drop same-script subtitles.
+    title = unicodedata.normalize("NFKC", str(title or ""))
+    match = re.fullmatch(r"(.+?)\s*[\(\[]([^\(\)\[\]]+)[\)\]]\s*", title)
+    if not match:
+        return set()
+    first, second = (base_title(part) for part in match.groups())
+    kinds = {_script_kind(first), _script_kind(second)}
+    return {first, second} if kinds == {"latin", "other"} else set()
+
+
+def rank_online_matches(reference, candidates, limit=5):
+    """Progressively compare Spotify-linked audio; never relax hard conflicts.
+
+    Exact normalized titles win, then presentation/credit variants, then
+    small title-format/spelling differences with corroborating duration.
+    Unlike general catalog review, online auto-selection requires matching
+    primary-artist evidence for every stage.
+    """
+    title = reference.get("title")
+    base = base_title(title)
+    artist = primary_artist(reference.get("artist") or reference.get("artists"))
+    seen, scored = set(), []
+    for candidate in candidates[:MAX_CANDIDATES]:
+        row = grade(reference, candidate)
+        if not row or row["id"] in seen:
+            continue
+        seen.add(row["id"])
+        other_title = candidate.get("title")
+        other_base = base_title(other_title)
+        other_artist = primary_artist(candidate.get("artist") or candidate.get("artists"))
+        gap = row["duration_gap"]
+        # Title variation is the only rejection that the fallback may relax.
+        # Version, duration, explicit edition and ISRC conflicts always win.
+        conflicts = [reason for reason in row["reasons"]
+                     if reason != "Different track title"]
+        if not artist or artist != other_artist:
+            if "Different primary artist" not in conflicts:
+                conflicts.append("Different primary artist")
+        stage = 0
+        if not conflicts and base and other_base:
+            if normalize(title) == normalize(other_title):
+                stage = 1
+            elif base == other_base:
+                stage = 2
+            elif gap is not None and gap <= 2.0:
+                aliases_a, aliases_b = _bilingual_titles(title), _bilingual_titles(other_title)
+                a, b = base.replace(" ", ""), other_base.replace(" ", "")
+                # Small typographical variations only: no changing numbers
+                # (e.g. part 1/part 2) or adding version keywords.
+                digits = re.findall(r"\d+", base) == re.findall(r"\d+", other_base)
+                version_words_a = {k for k, regex in TAGS.items() if regex.search(base)}
+                version_words_b = {k for k, regex in TAGS.items() if regex.search(other_base)}
+                typo = (min(len(a), len(b)) >= 10 and len(base.split()) == len(other_base.split())
+                        and SequenceMatcher(None, a, b, autojunk=False).ratio() >= .93)
+                if digits and version_words_a == version_words_b and (
+                        a == b or base in aliases_b or other_base in aliases_a
+                        or bool(aliases_a & aliases_b) or typo):
+                    stage = 3
+        row["match_stage"] = stage
+        row["rejected"] = not bool(stage)
+        row["reasons"] = [] if stage else conflicts or ["Different track title"]
+        scored.append(row)
+    scored.sort(key=lambda r: (r["match_stage"] or 99, -r["score"],
+                               -r["quality_rank"], r["id"]))
+    compatible = [row for row in scored if row["match_stage"]]
+    if not compatible:
+        reasons = scored[0]["reasons"] if scored else []
+        return {"status": "rejected" if scored else "missing", "confidence": 0,
+                "best": None, "candidates": scored[:limit],
+                "reason": ("Candidates rejected: " + "; ".join(reasons)
+                           if reasons else "No artist-backed search results")}
+    best = compatible[0]
+    # Two different fuzzy titles with nearly equal scores are not a safe
+    # automatic choice. Exact normalized matches are preferred in all cases.
+    if best["match_stage"] == 3 and any(
+            other["match_stage"] == 3 and best["score"] - other["score"] < 5
+            and base_title(other["title"]) != base_title(best["title"])
+            for other in compatible[1:]):
+        return {"status": "review", "confidence": best["score"], "best": best,
+                "candidates": scored[:limit], "reason": "Ambiguous alternate titles"}
+    return {"status": "auto", "confidence": best["score"], "best": best,
+            "candidates": scored[:limit],
+            "reason": ("Exact normalized recording", "Title/credit variant",
+                       "Duration-confirmed alternate title")[best["match_stage"] - 1]}
 
 
 def select_match(ranked, choice=None):

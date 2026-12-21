@@ -8,6 +8,7 @@ Downloading is permitted only for audio the user is authorized to save.
 import json
 import os
 import re
+import unicodedata
 from threading import Lock
 from html.parser import HTMLParser
 from pathlib import Path
@@ -16,7 +17,8 @@ from urllib.request import Request, urlopen
 
 import yt_dlp
 
-from music_matcher import base_title, normalize, primary_artist, similar
+from music_matcher import (base_title, normalize, primary_artist, similar,
+                           rank_online_matches, MAX_CANDIDATES)
 
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}\Z")
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
@@ -24,8 +26,9 @@ _META_LIMIT = 3 * 1024 * 1024
 _AUDIO_LIMIT = 350 * 1024 * 1024
 _MAX_SEARCH = 15
 _LABELS = re.compile(
-    r"\s*[\(\[]\s*(?:official\s+)?(?:audio|music\s+video|video|lyric(?:s)?(?:\s+video)?|"
-    r"visualizer|official\s+visualizer)\s*[\)\]]\s*$", re.I
+    r"(?:\s*[\(\[]\s*(?:official\s+)?(?:audio|music\s+video|video|mv|"
+    r"lyric(?:s)?(?:\s+video)?|visuali[sz]er)\s*[\)\]]|\s+[-–—]\s+"
+    r"official\s+(?:audio|music\s+video|video|mv|visuali[sz]er))\s*$", re.I
 )
 
 
@@ -210,14 +213,20 @@ def _oembed(canonical):
     }]}
 
 
+def _same_artist(left, right):
+    a, b = primary_artist(left), primary_artist(right)
+    return bool(a and b and a == b)
+
+
 def _clean_youtube_title(title, reference_artist):
-    title = str(title or "").strip()
-    title = _LABELS.sub("", title).strip()
-    # "Artist - Title (Official Audio)" => "Title". Keep live/remix
-    # suffixes, which the version checker must explicitly validate.
+    title = unicodedata.normalize("NFKC", str(title or "")).strip()
+    while (cleaned := _LABELS.sub("", title).strip()) != title:
+        title = cleaned
+    # Preserve version descriptors. Split only an artist prefix corroborated
+    # by the reference, including explicit guest credits and Unicode names.
     splits = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
     if len(splits) == 2 and (
-            not reference_artist or normalize(splits[0]) == normalize(reference_artist)):
+            not reference_artist or _same_artist(splits[0], reference_artist)):
         return splits[1], splits[0]
     return title, ""
 
@@ -230,32 +239,49 @@ def _youtube_candidate(raw, artist):
         return None
     title, parsed_artist = _clean_youtube_title(raw.get("title"), artist)
     channel = str(raw.get("channel") or raw.get("uploader") or "")
-    channel_artist = re.sub(r"\s*-\s*Topic$", "", channel, flags=re.I)
+    channel_artist = re.sub(r"\s*-\s*Topic$|\s+Official(?:\s+Artist\s+Channel)?$",
+                            "", channel, flags=re.I)
     if channel_artist.lower().endswith("vevo"):
         channel_artist = channel_artist[:-4]
+    credited = _artist(raw.get("artists") or raw.get("artist"))
     trusted_artist = ""
+    # If the source supplies an explicit conflicting credit, never relabel it
+    # as the requested artist, even if the video title looks similar.
+    if artist and credited and not _same_artist(credited, artist):
+        # A textual multi-artist credit can include collaborators. Accept
+        # that format only with independent channel/prefix corroboration.
+        first_credit = re.split(r"\s*(?:,|&|\+)\s*|\s+x\s+", credited, maxsplit=1, flags=re.I)
+        if (len(first_credit) != 2 or not _same_artist(first_credit[0], artist)
+                or not (parsed_artist or _same_artist(channel_artist, artist))):
+            return None
     if parsed_artist:
         trusted_artist = parsed_artist
-    elif artist and normalize(channel_artist) == normalize(artist):
+    elif _same_artist(channel_artist, artist) or _same_artist(credited, artist):
         trusted_artist = artist
-    elif artist and raw.get("artist") and normalize(raw["artist"]) == normalize(artist):
-        trusted_artist = artist
+        # Collaborative upload prefix: cut it only when the (already verified)
+        # primary artist is followed by a clear credit delimiter.
+        split = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+        if len(split) == 2:
+            prefix = re.split(r"\s*(?:,|&|\+)\s*|\s+x\s+", split[0], maxsplit=1, flags=re.I)
+            if len(prefix) == 2 and _same_artist(prefix[0], artist):
+                title = split[1]
     elif not artist and channel.endswith(" - Topic") and channel_artist:
         trusted_artist = channel_artist
-    # Do not fabricate an artist identity from an unrelated uploader channel.
     if not trusted_artist:
         return None
-    duration = raw.get("duration")
     try:
+        duration = raw.get("duration")
         duration_ms = round(float(duration) * 1000) if duration is not None else None
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         duration_ms = None
     if duration_ms is not None and (duration_ms <= 0 or duration_ms > 86400000):
         duration_ms = None
     return {
         "id": "yt:" + video_id, "title": title[:230],
-        "artist": trusted_artist[:230], "album": "",
+        "artist": trusted_artist[:230], "album": str(raw.get("album") or "")[:230],
         "duration_ms": duration_ms, "codec": "",
+        "isrc": str(raw.get("isrc") or "")[:25],
+        "explicit": raw.get("explicit") if isinstance(raw.get("explicit"), bool) else None,
         "source": "YouTube", "channel": channel[:230],
     }
 
@@ -314,6 +340,7 @@ class YoutubeMatchProvider:
     """First-party metadata + yt-dlp matching; no proprietary downloader API."""
     def __init__(self):
         self.eligible_ids = set()
+        self._search_reason = ""
         self._track_metadata_cache = {}
         self._track_metadata_lock = Lock()
 
@@ -363,29 +390,71 @@ class YoutubeMatchProvider:
                 return _oembed(canonical)
             raise
 
+    def rank_candidates(self, track, candidates):
+        result = rank_online_matches(track, candidates)
+        if not candidates and self._search_reason:
+            result["reason"] = self._search_reason
+        return result
+
     def search_candidates(self, track, max_candidates):
         title, artist = str(track.get("title") or ""), str(track.get("artist") or "")
-        if not title:
-            return []
-        query = (artist + " " + title + " official audio").strip()
-        from app import yt_options
-        options = yt_options(
-            skip_download=True, extract_flat="in_playlist", ignoreerrors=True,
-            playlistend=min(_MAX_SEARCH, max_candidates),
-            socket_timeout=18,
-        )
         self.eligible_ids.clear()
-        with yt_dlp.YoutubeDL(options) as downloader:
-            listing = downloader.extract_info(
-                "ytsearch" + str(min(_MAX_SEARCH, max_candidates)) + ":" + query,
-                download=False)
-        results = listing.get("entries") if isinstance(listing, dict) else None
-        output = []
-        for raw in results or []:
-            parsed = _youtube_candidate(raw, artist)
-            if parsed:
-                output.append(parsed)
-                self.eligible_ids.add(parsed["id"])
+        self._search_reason = ""
+        if not title or max_candidates <= 0:
+            return []
+        maximum = min(MAX_CANDIDATES, max_candidates)
+        original = (artist + " " + title).strip()
+        simplified = (primary_artist(artist) + " " + base_title(title)).strip()
+        # At most three searches and 40 distinct recording candidates. The
+        # broad searches change the query, not the evidence needed to match.
+        queries = list(dict.fromkeys([
+            original + " official audio", original,
+            simplified if normalize(simplified) != normalize(original)
+            else (title + " " + artist).strip(),
+        ]))
+        from app import yt_options
+        output, seen = [], set()
+        raw_count, search_errors = 0, 0
+        for index, query in enumerate(queries):
+            count = min(_MAX_SEARCH if index < 2 else 10, maximum)
+            options = yt_options(skip_download=True, extract_flat="in_playlist",
+                                 ignoreerrors=True, playlistend=count, socket_timeout=18)
+            try:
+                with yt_dlp.YoutubeDL(options) as downloader:
+                    listing = downloader.extract_info(
+                        "ytsearch" + str(count) + ":" + query, download=False)
+                    results = list(listing.get("entries") or []) if isinstance(listing, dict) else []
+            except (yt_dlp.utils.DownloadError, OSError):
+                search_errors += 1
+                continue
+            for raw in results[:count]:
+                if not isinstance(raw, dict):
+                    continue
+                raw_count += 1
+                parsed = _youtube_candidate(raw, artist)
+                if parsed and parsed["id"] not in seen:
+                    output.append(parsed)
+                    seen.add(parsed["id"])
+            if artist:
+                best = rank_online_matches(track, output).get("best")
+                if (best and best["match_stage"] == 1 and
+                        (best["isrc_exact"] or (best["duration_gap"] is not None
+                         and best["duration_gap"] <= 3.5))):
+                    break
+            elif output:
+                # Preserve the existing title-only oEmbed behavior.
+                break
+        if not output:
+            self._search_reason = ("Search returned no results" if not raw_count else
+                                   "Search results lacked matching artist evidence")
+            if search_errors and not raw_count:
+                self._search_reason = "Audio search unavailable or returned no results"
+        if artist and len(output) > maximum:
+            ranked = rank_online_matches(track, output, limit=maximum)
+            ids = {row["id"] for row in ranked["candidates"]}
+            output = [row for row in output if row["id"] in ids]
+        output = output[:maximum]
+        self.eligible_ids.update(row["id"] for row in output)
         return output
 
     def fetch_candidate(self, candidate_id, destination, stopped):
