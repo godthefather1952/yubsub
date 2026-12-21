@@ -18,7 +18,8 @@ from urllib.request import Request, urlopen
 import yt_dlp
 
 from music_matcher import (base_title, normalize, primary_artist, similar,
-                           rank_online_matches, MAX_CANDIDATES, version_tags, seconds, TAGS)
+                           rank_online_matches, MAX_CANDIDATES, MAX_ONLINE_CANDIDATES,
+                           version_tags, seconds, TAGS)
 
 _SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}\Z")
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
@@ -137,6 +138,8 @@ def _song(item, canonical, album="", cover=""):
     title = str(item.get("name") or item.get("title") or "").strip()[:230]
     artist = _artist(item.get("artists") or item.get("artist") or item.get("subtitle"))
     duration = item.get("duration") if item.get("duration") is not None else item.get("durationMs")
+    if isinstance(duration, dict):
+        duration = duration.get("totalMilliseconds") or duration.get("milliseconds")
     try:
         duration_ms = int(duration) if duration is not None else None
         if duration_ms is not None and not 0 < duration_ms < 86400000:
@@ -322,6 +325,16 @@ def _candidate_for_track(raw, track):
     return None
 
 
+def _diagnostic_row(raw):
+    """Only public music metadata; never copy extractor URLs, cookies or keys."""
+    return {"id": str(raw.get("id") or "")[:20],
+            "title": str(raw.get("title") or "")[:230],
+            "channel": str(raw.get("channel") or raw.get("uploader") or "")[:230],
+            "artist": _artist(raw.get("artists") or raw.get("artist")),
+            "track": str(raw.get("track") or "")[:230],
+            "duration_seconds": seconds({"duration_seconds": raw.get("duration")})}
+
+
 def _detail_priority(raw, track):
     """Shortlist metadata-only lookups, never authorize a download here."""
     if not isinstance(raw, dict) or not _VIDEO_ID.fullmatch(str(raw.get("id") or "")):
@@ -395,6 +408,11 @@ def _enrich_playlist_track(track):
         result["artist_credits"] = details["artist_credits"]
     if details.get("title"):
         result["title"] = details["title"]
+    # A per-track Spotify entity is more authoritative than its playlist row.
+    if details.get("duration_ms"):
+        result["duration_ms"] = details["duration_ms"]
+    if isinstance(details.get("explicit"), bool):
+        result["explicit"] = details["explicit"]
     return result
 
 
@@ -403,6 +421,7 @@ class YoutubeMatchProvider:
     def __init__(self):
         self.eligible_ids = set()
         self._search_reason = ""
+        self.match_diagnostics = {}
         self._track_metadata_cache = {}
         self._track_metadata_lock = Lock()
 
@@ -454,32 +473,44 @@ class YoutubeMatchProvider:
 
     def rank_candidates(self, track, candidates):
         result = rank_online_matches(track, candidates)
+        self.match_diagnostics["ranked"] = rank_online_matches(
+            track, candidates, limit=MAX_ONLINE_CANDIDATES)["candidates"]
         if not candidates and self._search_reason:
             result["reason"] = self._search_reason
         return result
 
-    def search_candidates(self, track, max_candidates):
+    def search_more(self, track):
+        candidates = self.search_candidates(track, MAX_CANDIDATES, exhaustive=True)
+        return self.rank_candidates(track, candidates)
+
+    def search_candidates(self, track, max_candidates, exhaustive=False):
         title, artist = str(track.get("title") or ""), str(track.get("artist") or "")
         self.eligible_ids.clear()
         self._search_reason = ""
+        self.match_diagnostics = {"queries": [], "results": [], "detail_results": []}
         if not title or max_candidates <= 0:
             return []
         maximum = min(MAX_CANDIDATES, max_candidates)
         original = (artist + " " + title).strip()
-        # At most three searches and 40 distinct recording candidates. The
-        # broad searches change the query, not the evidence needed to match.
+        # Preserve the original query variants before adding a Topic fallback.
+        # Four bounded searches, then verify the best candidates.
         collaborators = [name for name in track.get("artist_credits", [])
                          if isinstance(name, str) and not _same_artist(name, artist)]
         topic_query = ((collaborators[0] if collaborators else artist) + " "
                        + base_title(title) + " topic").strip()
+        simplified = (primary_artist(artist) + " " + base_title(title)).strip()
+        legacy_query = (simplified if normalize(simplified) != normalize(original)
+                        else (title + " " + artist).strip())
         queries = list(dict.fromkeys([
-            original + " official audio", original, topic_query,
+            original + " official audio", original, legacy_query, topic_query,
         ]))
         from app import yt_options
         output, seen, raw_results = [], set(), {}
         raw_count, search_errors = 0, 0
         for index, query in enumerate(queries):
             count = min(_MAX_SEARCH if index < 2 else 10, maximum)
+            query_report = {"query": query, "results": 0}
+            self.match_diagnostics["queries"].append(query_report)
             options = yt_options(skip_download=True, extract_flat="in_playlist",
                                  ignoreerrors=True, playlistend=count, socket_timeout=18)
             try:
@@ -489,7 +520,9 @@ class YoutubeMatchProvider:
                     results = list(listing.get("entries") or []) if isinstance(listing, dict) else []
             except (yt_dlp.utils.DownloadError, OSError):
                 search_errors += 1
+                query_report["unavailable"] = True
                 continue
+            query_report["results"] = len(results[:count])
             for raw in results[:count]:
                 if not isinstance(raw, dict):
                     continue
@@ -502,11 +535,11 @@ class YoutubeMatchProvider:
                     seen.add(parsed["id"])
             if artist:
                 best = rank_online_matches(track, output).get("best")
-                if (best and best["match_stage"] == 1 and
+                if (not exhaustive and best and best["match_stage"] == 1 and
                         (best["isrc_exact"] or (best["duration_gap"] is not None
                          and best["duration_gap"] <= 3.5))):
                     break
-            elif output:
+            elif output and not exhaustive:
                 # Preserve the existing title-only oEmbed behavior.
                 break
         # Flat search entries often omit artist and track metadata. Query at
@@ -529,6 +562,7 @@ class YoutubeMatchProvider:
                     continue
                 if not isinstance(detail, dict) or detail.get("id") != video_id:
                     continue
+                self.match_diagnostics["detail_results"].append(_diagnostic_row(detail))
                 parsed = _candidate_for_track(detail, track)
                 output = [row for row in output if row["id"] != "yt:" + video_id]
                 if parsed:
@@ -538,11 +572,15 @@ class YoutubeMatchProvider:
                 decision = rank_online_matches(track, output)
                 if decision.get("status") == "auto":
                     break
+        self.match_diagnostics["results"] = [_diagnostic_row(raw) for raw in raw_results.values()]
         if not output:
             self._search_reason = ("Search returned no results" if not raw_count else
                                    "Search results lacked matching artist evidence")
             if search_errors and not raw_count:
                 self._search_reason = "Audio search unavailable or returned no results"
+        if artist:
+            self.match_diagnostics["all_ranked"] = rank_online_matches(
+                track, output, limit=MAX_ONLINE_CANDIDATES)["candidates"]
         if artist and len(output) > maximum:
             ranked = rank_online_matches(track, output, limit=maximum)
             ids = {row["id"] for row in ranked["candidates"]}
@@ -560,7 +598,13 @@ class YoutubeMatchProvider:
         path = Path(destination)
         if path.exists():
             raise ValueError("Target output already exists.")
-        template = str(path) + ".%(ext)s"
+        # yt-dlp interprets percent signs in templates, and pathlib.glob
+        # interprets brackets as patterns. Treat the user's filename literally.
+        template = str(path).replace("%", "%%") + ".%(ext)s"
+        def produced_files():
+            return [f for f in path.parent.iterdir()
+                    if f.name.startswith(path.name + ".")
+                    and f.is_file() and not f.is_symlink()]
         def progress(info):
             if stopped.is_set():
                 raise InterruptedError("Audio download cancelled.")
@@ -585,15 +629,13 @@ class YoutubeMatchProvider:
                     "youtube": {"player_client": ["web", "mweb", "tv"]}
                 })
                 download_video(video_id, alternate)
-            produced = [f for f in path.parent.glob(path.name + ".*")
-                        if f.is_file() and not f.is_symlink()
-                        and f.suffix.lower() not in (".part", ".ytdl")]
+            produced = [f for f in produced_files()
+                        if f.suffix.lower() not in (".part", ".ytdl")]
             if len(produced) != 1:
                 raise RuntimeError("The audio source did not produce one track.")
             if not 0 < produced[0].stat().st_size <= _AUDIO_LIMIT:
                 raise RuntimeError("The matching audio source exceeded the size limit.")
             produced[0].replace(path)
         finally:
-            for file in path.parent.glob(path.name + ".*"):
-                if file.is_file() and not file.is_symlink():
-                    file.unlink(missing_ok=True)
+            for file in produced_files():
+                file.unlink(missing_ok=True)

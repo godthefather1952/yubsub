@@ -6,6 +6,7 @@ Optional advanced local-library mode remains available via environment flag.
 Only download recordings that the user is authorized to save.
 """
 import os
+import json
 import re
 import shutil
 import subprocess
@@ -221,18 +222,49 @@ def preview(link, maximum, include_matches=False, preview_limit=10):
     return result
 
 
-def _fetch_ranked_audio(provider, selected, ranked, destination, stopped):
+def _fetch_ranked_audio(provider, selected, ranked, destination, stopped, track=None):
     """Retry only other already verified exact/title-variant online matches."""
     choices = [selected]
-    if callable(getattr(provider, "rank_candidates", None)):
-        choices.extend(row for row in ranked.get("candidates", [])
-                       if row.get("id") != selected.get("id") and not row.get("rejected")
-                       and row.get("match_stage") in (1, 2)
-                       and (row.get("isrc_exact") or
-                            (row.get("duration_gap") is not None and row["duration_gap"] <= 3.5)))
-    for index, row in enumerate(choices[:3]):
+    attempted = set()
+    expanded = False
+    last_error = None
+
+    def add_verified(result):
+        existing = {row.get("id") for row in choices} | attempted
+        for row in result.get("candidates", []):
+            if (row.get("id") not in existing and not row.get("rejected")
+                    and row.get("match_stage") in (1, 2)
+                    and (row.get("isrc_exact") or
+                         (row.get("duration_gap") is not None and row["duration_gap"] <= 3.5))):
+                choices.append(row)
+                existing.add(row.get("id"))
+
+    online_ranker = callable(getattr(provider, "rank_candidates", None))
+    if online_ranker:
+        add_verified(ranked)
+    diagnostics = []
+    while len(attempted) < 3:
         if stopped.is_set():
             raise InterruptedError("Audio download cancelled.")
+        if not choices:
+            # An early strong match can fail to download. Only then spend
+            # additional searches on other independently verified recordings.
+            expand = getattr(provider, "search_more", None)
+            if expanded or not callable(expand) or track is None:
+                break
+            expanded = True
+            try:
+                add_verified(expand(track))
+            except InterruptedError:
+                raise
+            except Exception:
+                break
+            if not choices:
+                break
+            if stopped.is_set():
+                raise InterruptedError("Audio download cancelled.")
+        row = choices.pop(0)
+        attempted.add(row["id"])
         try:
             provider.fetch_candidate(row["id"], destination, stopped)
             if not destination.is_file() or destination.stat().st_size == 0:
@@ -240,10 +272,19 @@ def _fetch_ranked_audio(provider, selected, ranked, destination, stopped):
             return row
         except InterruptedError:
             raise
-        except Exception:
+        except Exception as exc:
+            last_error = exc
+            diagnostics.append({"id": row["id"], "error_type": type(exc).__name__})
             destination.unlink(missing_ok=True)
-            if index + 1 >= min(len(choices), 3):
-                raise
+            report = getattr(provider, "match_diagnostics", None)
+            if isinstance(report, dict):
+                report["download_attempts"] = list(diagnostics)
+    report = getattr(provider, "match_diagnostics", None)
+    if isinstance(report, dict):
+        report["download_attempts"] = diagnostics
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("No verified audio source could be downloaded.")
 
 
 def transcode(source, target, fmt, bitrate):
@@ -304,6 +345,7 @@ def run_spotify_job(job, provider_factory=None):
             track_futures = {row["url"]: metadata_pool.submit(resolver, row)
                              for row in {row["url"]: row for row in entries}.values()}
         ready = []
+        matching_diagnostics = []
         total_size = 0
         for index, track in enumerate(entries, 1):
             backend.check_cancel(job)
@@ -312,6 +354,7 @@ def run_spotify_job(job, provider_factory=None):
             backend.update(job, done=index - 1, current=name, track_percent=0)
             source = folder / (label + ".source")
             output = folder / (label + "." + audio_format)
+            ranked = None
             try:
                 future = track_futures.get(track["url"])
                 if future is not None:
@@ -336,7 +379,7 @@ def run_spotify_job(job, provider_factory=None):
                 # The match score is internal ranking data, not download
                 # progress. Keep the live status as the song title only.
                 backend.update(job, current=name)
-                selected = _fetch_ranked_audio(provider, selected, ranked, source, job["stop"])
+                selected = _fetch_ranked_audio(provider, selected, ranked, source, job["stop"], track)
                 backend.check_cancel(job)
                 transcode(source, output, audio_format, job["quality"])
                 backend.check_cancel(job)
@@ -390,8 +433,20 @@ def run_spotify_job(job, provider_factory=None):
                 raise
             except Exception as exc:
                 backend.app.logger.warning("Spotify-linked track failed: %s", exc)
+                reason = backend.readable_error(exc)
                 with backend.LOCK:
-                    job["failed"].append(label + ": " + backend.readable_error(exc))
+                    job["failed"].append(label + ": " + reason)
+                report = getattr(provider, "match_diagnostics", None)
+                if isinstance(report, dict):
+                    # The report is local to the ZIP: public track metadata
+                    # and matching evidence only, no headers/cookies/settings.
+                    matching_diagnostics.append({
+                        "track": {key: track.get(key) for key in
+                                  ("url", "title", "artist", "artist_credits", "duration_ms", "isrc", "version")},
+                        "failure": reason,
+                        "initial_match": ranked,
+                        "search": dict(report) if ranked is not None else {},
+                    })
                 output.unlink(missing_ok=True)
             finally:
                 source.unlink(missing_ok=True)
@@ -415,6 +470,9 @@ def run_spotify_job(job, provider_factory=None):
             if job["failed"]:
                 bundle.writestr("skipped-tracks.txt",
                                 "\n".join(job["failed"]) + "\n")
+            if matching_diagnostics:
+                bundle.writestr("matching-diagnostics.json", json.dumps(
+                    matching_diagnostics, ensure_ascii=False, indent=2))
             missing = [item for item in job.get("artwork", [])
                        if not item["embedded"]]
             if missing:

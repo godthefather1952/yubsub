@@ -13,6 +13,7 @@ PRESENTATION = re.compile(r"(?i)(?:official\s+)?(?:audio|music\s+video|video|mv|
 AUTO = 93
 REVIEW = 72
 MAX_CANDIDATES = 40
+MAX_ONLINE_CANDIDATES = 60
 ID_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,160}$")
 ISRC_PATTERN = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$")
 TAG_PATTERNS = {
@@ -262,7 +263,7 @@ def rank_online_matches(reference, candidates, limit=5):
     credits = {primary_artist(value) for value in reference.get("artist_credits", [])
                if isinstance(value, str)} if isinstance(reference.get("artist_credits"), list) else set()
     seen, scored = set(), []
-    for candidate in candidates[:MAX_CANDIDATES]:
+    for candidate in candidates[:MAX_ONLINE_CANDIDATES]:
         other_artist = primary_artist(candidate.get("artist") or candidate.get("artists")) if isinstance(candidate, dict) else ""
         collaborator = bool(artist and other_artist and other_artist != artist and other_artist in credits)
         # Only use an alternate artist credit actually supplied by Spotify.
