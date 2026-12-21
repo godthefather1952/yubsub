@@ -83,6 +83,8 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent \
             dist/YUBSUB.app "dist/${{ matrix.filename }}"
           unzip -t -q "dist/${{ matrix.filename }}"
+          mkdir -p release
+          cp "dist/${{ matrix.filename }}" release/
 
       # Release-branch test builds go to one unpublished draft instead of using
       # Actions artifact storage. The draft must already exist.
@@ -97,8 +99,17 @@ jobs:
           test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true"
           gh release upload "$tag" "dist/${{ matrix.filename }}" --repo "$GITHUB_REPOSITORY" --clobber
 
+      # Release files travel through the Actions cache, not artifact storage.
+      - name: Pass release files to the release job
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+        uses: actions/cache/save@v4
+        with:
+          path: release/${{ matrix.filename }}
+          key: mac-release-${{ matrix.arch }}-${{ github.run_id }}
+          enableCrossOsArchive: true
+
       - name: Upload app ZIP
-        if: ${{ !(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')) }}
+        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: YUBSUB-${{ matrix.arch }}
@@ -109,15 +120,24 @@ jobs:
   release:
     name: Publish official macOS release
     needs: [build]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - name: Get Intel build
+        uses: actions/cache/restore@v4
         with:
-          pattern: YUBSUB-*
-          path: release
-          merge-multiple: true
+          path: release/YUBSUB-macOS-Intel.zip
+          key: mac-release-Intel-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Get Apple Silicon build
+        uses: actions/cache/restore@v4
+        with:
+          path: release/YUBSUB-macOS-Apple-Silicon.zip
+          key: mac-release-Apple-Silicon-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Require trustworthy update-signing keys
         env:
@@ -151,6 +171,7 @@ jobs:
           sha256sum YUBSUB-macOS-Intel.zip YUBSUB-macOS-Apple-Silicon.zip > SHA256SUMS.txt
 
       - name: Create official GitHub Release
+        if: github.ref == 'refs/heads/main'  # Release branches stop after signing (dry run).
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

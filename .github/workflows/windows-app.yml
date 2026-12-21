@@ -114,8 +114,17 @@ jobs:
           test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true"
           gh release upload "$tag" release/*.exe release/*.zip --repo "$GITHUB_REPOSITORY" --clobber
 
+      # Release files travel through the Actions cache, not artifact storage.
+      - name: Pass release files to the release job
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+        uses: actions/cache/save@v4
+        with:
+          path: release/*
+          key: windows-release-${{ github.run_id }}
+          enableCrossOsArchive: true
+
       - name: Upload Windows executable and installer
-        if: ${{ !((github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')) || (github.event_name == 'pull_request' && github.event.pull_request.number == 33 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/soundcloud-source-no-album') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/ui-windows-installer-2026-12-21')) }}
+        if: github.event_name == 'pull_request' && github.head_ref != 'feature/soundcloud-source-no-album'
         uses: actions/upload-artifact@v4
         with:
           name: YUBSUB-Windows-x64
@@ -126,17 +135,20 @@ jobs:
   release:
     name: Publish signed Windows release
     needs: [build]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: actions/download-artifact@v4
+      - name: Get Windows build
+        uses: actions/cache/restore@v4
         with:
-          name: YUBSUB-Windows-x64
-          path: release
+          path: release/*
+          key: windows-release-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
 
       - name: Verify release credentials and sign Windows update manifest
         env:
@@ -154,6 +166,7 @@ jobs:
           python windows-app/sign_release.py release "$version"
 
       - name: Publish Windows assets without changing the macOS latest release
+        if: github.ref == 'refs/heads/main'  # Release branches stop after signing (dry run).
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -166,4 +179,4 @@ jobs:
             echo "::error::Windows release tag $tag already exists. Increment windows-app/VERSION for a new release."
             exit 1
           fi
-          gh release create "$tag"             "release/YUBSUB-Setup-v$version.exe"             "release/YUBSUB-Windows-x64-Portable-v$version.zip"             release/windows-update.json             release/windows-update.sig             release/SHA256SUMS-windows.txt             --target "$GITHUB_SHA"             --title "YUBSUB Desktop v$version — Windows x64"             --latest=false             --notes "Windows x64 desktop release: local single/playlist conversion, MP3/FLAC, optional metadata and cover art, native save/paste, signed update checks. Installer provides Start Menu and uninstall support. Windows may display a SmartScreen warning until code signing is configured."
+          gh release create "$tag"             "release/YUBSUB-Setup-v$version.exe"             "release/YUBSUB-Windows-x64-Portable-v$version.zip"             release/windows-update.json             release/windows-update.sig             release/SHA256SUMS-windows.txt             --target "$GITHUB_SHA"             --title "YUBSUB Desktop v$version — Windows x64"             --latest=false             --notes-file mac-app/RELEASE_NOTES.md
