@@ -139,6 +139,12 @@
     .footerlogo{font-weight:950;font-size:15px;letter-spacing:-.03em}
     .footerlogo em{font-style:normal;color:var(--yellow)}
     [hidden]{display:none!important}
+    /* Keep the headline pinned while the converter and its results scroll. */
+    @media(min-width:761px) and (min-height:520px){
+      body{overflow-x:clip}
+      .main{align-items:start}
+      .headline-panel{position:sticky;top:clamp(24px,5vh,56px);align-self:start;min-width:0}
+    }
     @media(max-width:1000px){.main{grid-template-columns:minmax(0,1fr) minmax(340px,1fr);gap:30px;padding:80px 0}.headline{font-size:clamp(65px,9.2vw,95px)}.workspace-body{padding:23px}.workspace-head{padding:22px 23px}}
     @media(max-width:760px){.mast{height:80px}.mastnav a{display:none}.main{grid-template-columns:1fr;padding:65px 0 70px;gap:38px}.headline{font-size:clamp(66px,14.2vw,110px)}.workspace{max-width:620px;width:100%;margin:0 auto}.stripinner{grid-template-columns:1fr;gap:20px}.step{padding:0 0 17px!important;border-right:0;border-bottom:1px solid #ffffff21}.step:last-child{border:0;padding-bottom:0!important}.footer{flex-direction:column;gap:13px}}
     @media(max-width:380px){.container{padding-left:14px;padding-right:14px}.brandname{font-size:22px}.topbadge{font-size:9px;padding:9px}.headline{font-size:59px}.workspace-head{padding:17px}.workspace-body{padding:18px 15px}.bitrate-control{padding:13px 10px 15px}.bitrate-stop{font-size:16px}.field-help{display:none}}
@@ -157,7 +163,7 @@
       <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.7.1</span></div>
     </header>
     <main class="main">
-      <section aria-labelledby="headline">
+      <section class="headline-panel" aria-labelledby="headline">
         <div class="kicker"><span class="circle"></span>THE AUDIO TOOLKIT / 001</div>
         <h1 id="headline" class="headline">PLAYLISTS<br><span class="outline">IN.</span><br><span class="yellow">MP3s OUT.</span></h1>
 
