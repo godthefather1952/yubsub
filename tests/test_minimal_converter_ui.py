@@ -80,7 +80,7 @@ def test_audio_format_uses_sliding_pill_with_subtle_yellow_glow():
     assert 'class="format-selection-pill" aria-hidden="true"' in ui
     assert 'background:var(--yellow);box-shadow:0 0 16px' in ui
     assert 'transform:translateX(var(--format-position,0%))' in ui
-    assert 'transition:transform .28s cubic-bezier' in ui
+    assert 'transition:transform .38s cubic-bezier(.22,1,.36,1)' in ui
     assert 'const syncFormatPill = () =>' in ui
     assert 'formatPill.style.setProperty("--format-position"' in ui
     assert 'syncFormatPill();' in ui
@@ -89,3 +89,42 @@ def test_audio_format_uses_sliding_pill_with_subtle_yellow_glow():
     for fmt in ("mp3", "flac", "wav"):
         assert f'name="format" value="{fmt}"' in ui
     assert 'format:jobFormat' in ui
+
+
+def test_bitrate_visual_thumb_and_fill_share_animated_position():
+    ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    assert 'class="bitrate-track" aria-hidden="true"' in ui
+    assert 'class="bitrate-fill"' in ui
+    assert 'class="bitrate-thumb"' in ui
+    assert 'width:calc(var(--bitrate-progress) + 29px)' in ui
+    assert 'left:var(--bitrate-progress)' in ui
+    assert 'transition:width var(--bitrate-motion) cubic-bezier(.22,1,.36,1)' in ui
+    assert 'transition:left var(--bitrate-motion) cubic-bezier(.22,1,.36,1)' in ui
+    assert 'bitrateSlider.parentElement.style.setProperty("--bitrate-progress"' in ui
+    assert '#bitrate-slider:focus-visible+.bitrate-track .bitrate-thumb' in ui
+    assert 'transition:none!important' in ui
+
+
+def test_playlist_preview_browses_four_tracks_without_truncating_playlist():
+    ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    assert 'PREVIEW_ROWS=4' in ui
+    assert 'previewTracks.slice(previewStart,previewStart+PREVIEW_ROWS)' in ui
+    assert 'previewTracks=preview.tracks' in ui
+    assert 'id="preview-up"' in ui and 'id="preview-down"' in ui
+    assert 'class="preview-scrub-thumb"' in ui
+    assert 'previewRail.hidden=!overflow' in ui
+
+
+def test_headline_is_top_aligned_and_sticky_on_desktop():
+    ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    assert 'class="headline-panel" aria-labelledby="headline"' in ui
+    assert re.search(r'\.main\{[^}]*align-items:start', ui)
+    assert '.headline-panel{position:sticky;' in ui
+    assert '@media(min-width:761px) and (min-height:520px)' in ui
+
+
+def test_requested_intro_waveform_and_footer_copy_are_removed():
+    ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    for removed in ('Your favorite collection, without the chaos', 'class="art"', 'class="legal"'):
+        assert removed not in ui
+    assert 'class="footerlogo"' in ui
