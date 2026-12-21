@@ -1,6 +1,5 @@
 """Regression coverage for the Spotify online staged matcher (no network)."""
 import unittest
-import json
 import zipfile
 import tempfile
 import threading
@@ -293,7 +292,7 @@ class StagedMatchingTests(unittest.TestCase):
         item = {"name":"Wonderful Song","artist":"Singer","duration":{"totalMilliseconds":180000}}
         self.assertEqual(online._song(item,"https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")["duration_ms"],180000)
 
-    def test_playlist_archive_includes_diagnostics_for_failed_track_only(self):
+    def test_playlist_archive_reports_failed_song_without_diagnostics(self):
         class FakeProvider:
             def __init__(self): self.match_diagnostics = {}
             def metadata(self, link, max_tracks):
@@ -320,11 +319,9 @@ class StagedMatchingTests(unittest.TestCase):
                 spotify_source.run_spotify_job(job, provider_factory=FakeProvider)
             self.assertEqual(job["status"],"complete",job.get("error"))
             with zipfile.ZipFile(job["archive"]) as archive:
-                report = json.loads(archive.read("matching-diagnostics.json"))
-                self.assertEqual(len(report),1)
-                self.assertEqual(report[0]["track"]["title"],"Missing Song")
-                self.assertEqual(report[0]["search"]["queries"][0]["query"],"Missing Song")
-                self.assertIn("skipped-tracks.txt",archive.namelist())
+                self.assertNotIn("matching-diagnostics.json",archive.namelist())
+                self.assertEqual(archive.read("skipped-tracks.txt").decode().strip(),
+                                 "002 - Missing Song: Song failed")
 
 
 if __name__ == "__main__":

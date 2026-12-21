@@ -6,7 +6,6 @@ Optional advanced local-library mode remains available via environment flag.
 Only download recordings that the user is authorized to save.
 """
 import os
-import json
 import re
 import shutil
 import subprocess
@@ -311,6 +310,12 @@ def transcode(source, target, fmt, bitrate):
         raise RuntimeError("Audio conversion produced no file.")
 
 
+def _public_error(backend, exc, fallback):
+    """Keep useful Spotify errors; hide low-level audio-source wording."""
+    reason = backend.readable_error(exc)
+    return fallback if re.search(r"video|youtube|yt-dlp|extractor", reason, re.I) else reason
+
+
 def run_spotify_job(job, provider_factory=None):
     """Run a Spotify-linked job through a first-party audio source only."""
     import app as backend
@@ -348,7 +353,6 @@ def run_spotify_job(job, provider_factory=None):
             track_futures = {row["url"]: metadata_pool.submit(resolver, row)
                              for row in {row["url"]: row for row in entries}.values()}
         ready = []
-        matching_diagnostics = []
         album_notes = []
         total_size = 0
         for index, track in enumerate(entries, 1):
@@ -358,7 +362,6 @@ def run_spotify_job(job, provider_factory=None):
             backend.update(job, done=index - 1, current=name, track_percent=0)
             source = folder / (label + ".source")
             output = folder / (label + "." + audio_format)
-            ranked = None
             try:
                 future = track_futures.get(track["url"])
                 if future is not None:
@@ -438,7 +441,8 @@ def run_spotify_job(job, provider_factory=None):
                         with backend.LOCK:
                             job.setdefault("tagged", []).append(tagged)
                     except Exception as exc:
-                        art_report["reason"] = "Audio tagging failed: " + backend.readable_error(exc)[:130]
+                        art_report["reason"] = _public_error(
+                            backend, exc, "Audio tagging failed")[:150]
                         backend.app.logger.warning("Audio tagging failed: %s", exc)
                 else:
                     art_report["reason"] = "Metadata tagging disabled"
@@ -454,28 +458,17 @@ def run_spotify_job(job, provider_factory=None):
                 raise
             except Exception as exc:
                 backend.app.logger.warning("Spotify-linked track failed: %s", exc)
-                reason = backend.readable_error(exc)
                 with backend.LOCK:
-                    job["failed"].append(label + ": " + reason)
-                report = getattr(provider, "match_diagnostics", None)
-                if isinstance(report, dict):
-                    # The report is local to the ZIP: public track metadata
-                    # and matching evidence only, no headers/cookies/settings.
-                    matching_diagnostics.append({
-                        "track": {key: track.get(key) for key in
-                                  ("url", "title", "artist", "artist_credits", "duration_ms", "isrc", "version")},
-                        "failure": reason,
-                        "initial_match": ranked,
-                        "search": dict(report) if ranked is not None else {},
-                    })
+                    # The full reason is logged above, not shown to users.
+                    job["failed"].append(label + ": Song failed")
                 output.unlink(missing_ok=True)
             finally:
                 source.unlink(missing_ok=True)
                 backend.update(job, done=index, track_percent=0)
         backend.check_cancel(job)
         if not ready:
-            first = job["failed"][0] if job["failed"] else "No available audio."
-            raise RuntimeError("No authorized audio tracks could be processed. " + first)
+            raise RuntimeError("Song failed." if job["mode"] == "single"
+                               else "No songs could be downloaded.")
         if job["mode"] == "single":
             backend.update(job, status="complete", archive=str(ready[0]),
                            current="", finished=time.time(), track_percent=100)
@@ -491,9 +484,6 @@ def run_spotify_job(job, provider_factory=None):
             if job["failed"]:
                 bundle.writestr("skipped-tracks.txt",
                                 "\n".join(job["failed"]) + "\n")
-            if matching_diagnostics:
-                bundle.writestr("matching-diagnostics.json", json.dumps(
-                    matching_diagnostics, ensure_ascii=False, indent=2))
             if album_notes:
                 bundle.writestr("album-metadata.txt", "\n".join(album_notes) + "\n")
             missing = [item for item in job.get("artwork", [])
@@ -509,8 +499,10 @@ def run_spotify_job(job, provider_factory=None):
     except InterruptedError:
         backend.update(job, status="cancelled", current="", finished=time.time())
     except Exception as exc:
+        backend.app.logger.warning("Spotify job failed: %s", exc)
         backend.update(job, status="error", current="", finished=time.time(),
-                       error=backend.readable_error(exc))
+                       error=_public_error(backend, exc, "Song failed." if job["mode"] == "single"
+                                           else "Spotify download failed."))
     finally:
         if metadata_pool is not None:
             metadata_pool.shutdown(wait=False, cancel_futures=True)

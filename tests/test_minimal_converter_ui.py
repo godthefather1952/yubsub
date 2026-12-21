@@ -80,7 +80,7 @@ def test_audio_format_uses_sliding_pill_with_subtle_yellow_glow():
     assert 'class="format-selection-pill" aria-hidden="true"' in ui
     assert 'background:var(--yellow);box-shadow:0 0 16px' in ui
     assert 'transform:translateX(var(--format-position,0%))' in ui
-    assert 'transition:transform .38s cubic-bezier(.22,1,.36,1)' in ui
+    assert 'transition:transform .45s cubic-bezier(.65,0,.35,1)' in ui
     assert 'const syncFormatPill = () =>' in ui
     assert 'formatPill.style.setProperty("--format-position"' in ui
     assert 'syncFormatPill();' in ui
@@ -98,8 +98,8 @@ def test_bitrate_visual_thumb_and_fill_share_animated_position():
     assert 'class="bitrate-thumb"' in ui
     assert 'width:calc(var(--bitrate-progress) + 29px)' in ui
     assert 'left:var(--bitrate-progress)' in ui
-    assert 'transition:width var(--bitrate-motion) cubic-bezier(.22,1,.36,1)' in ui
-    assert 'transition:left var(--bitrate-motion) cubic-bezier(.22,1,.36,1)' in ui
+    assert 'transition:width var(--bitrate-motion) cubic-bezier(.65,0,.35,1)' in ui
+    assert 'transition:left var(--bitrate-motion) cubic-bezier(.65,0,.35,1)' in ui
     assert 'bitrateSlider.parentElement.style.setProperty("--bitrate-progress"' in ui
     assert '#bitrate-slider:focus-visible+.bitrate-track .bitrate-thumb' in ui
     assert 'transition:none!important' in ui
