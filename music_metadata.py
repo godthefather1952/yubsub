@@ -97,6 +97,8 @@ def _permitted(url, purpose):
         if purpose == "artwork":
             return (host == "coverartarchive.org" or host == "archive.org"
                     or host.endswith(".archive.org"))
+        if purpose == "soundcloud":
+            return host in ("i1.sndcdn.com", "i2.sndcdn.com", "i3.sndcdn.com", "i4.sndcdn.com")
         if purpose == "youtube":
             return host == "img.youtube.com" or host == "ytimg.com" or host.endswith(".ytimg.com")
         if purpose == "spotify":
@@ -319,6 +321,24 @@ def _spotify_art(entry, detail):
 
 
 def _select_art(entry, detail, matched, is_spotify, tags_data=None):
+    if not is_spotify:
+        seen = set()
+        for info in (detail or {}, entry or {}):
+            urls = [info.get("artwork_url"), info.get("thumbnail")]
+            urls.extend(t.get("url") for t in reversed(info.get("thumbnails") or []) if isinstance(t, dict))
+            for url in urls:
+                if not isinstance(url, str) or not _permitted(url, "soundcloud") or url in seen:
+                    continue
+                if len(seen) >= 4:
+                    break
+                seen.add(url)
+                try:
+                    data = _fetch(url, "soundcloud", MAX_IMAGE_BYTES)
+                    image = _image_type(data) if data else None
+                    if image:
+                        return image, "soundcloud"
+                except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+                    continue
     if is_spotify:
         image, source = _spotify_art(entry, detail)
         if image:
