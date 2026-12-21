@@ -63,59 +63,18 @@ If macOS asks, right-click the installer and choose **Open**. Installing missing
 
 **YUBSUB by 2.wav** is a black-and-yellow branded YouTube / YouTube Music playlist-to-MP3 ZIP tool.
 
-## Website: GitHub Pages at yubsub.godthefather1952.com
-
-The **webpage lives on GitHub Pages**. Python, yt-dlp, Deno, and FFmpeg still run in a small separate server because GitHub Pages only hosts static files.
-
-This repository supports **both** GitHub Pages publishing options:
-- **Deploy from a branch:** the default branch (`claude/dreamy-keller-yy8w56`), directory `/(root)`. The root `index.html` and `CNAME` are included for this path.
-- **GitHub Actions (preferred):** use the committed `.github/workflows/pages.yml`. It publishes `static/index.html`, generates the API configuration, and deploys the page after changes to the default branch.
-
-### Restore GitHub Pages
-
-1. Go to **[Repository Settings → Pages](https://github.com/godthefather1952/yubsub/settings/pages)**.
-2. Under **Build and deployment**, choose **GitHub Actions**. If you prefer the old branch method, choose **Deploy from a branch**, `claude/dreamy-keller-yy8w56`, `/(root)`, and save.
-3. Under **Custom domain**, enter `yubsub.godthefather1952.com`, save, and enable **Enforce HTTPS** after your certificate becomes available.
-4. At your domain DNS host, set a **CNAME** record with **Name/Host** `yubsub` and **Target/Value** `godthefather1952.github.io` (not `godthefather1952.github.io/yubsub`). Do not replace records for your main domain.
-5. Check **[GitHub Actions](https://github.com/godthefather1952/yubsub/actions)** for the **Publish YUBSUB to GitHub Pages** workflow. You can trigger it manually under **Run workflow** if necessary.
-
-The root `CNAME` contains the intended hostname. GitHub Pages **still requires configuring the custom domain in repository Settings**; a CNAME file alone does not change the repository's Pages settings.
-
-### Conversion engine — already connected to Render
-
-The converter already exists in your **My Workspace** as the Render web service **yubsub**:
-
-- API base: **https://yubsub.onrender.com**
-- Health endpoint: `https://yubsub.onrender.com/api/health`
-- Render dashboard: https://dashboard.render.com/web/srv-dbqi1ptbedkc73dm9v5g
-- Source branch: `claude/dreamy-keller-yy8w56`
-- Runtime: Docker (Python + yt-dlp + FFmpeg + Deno)
-
-The GitHub Pages frontend now points at this **existing backend** automatically:
-- **GitHub Actions deployment:** `.github/workflows/pages.yml` defaults `YUBSUB_API_BASE_URL` to `https://yubsub.onrender.com`, and also allows an optional repository variable of the same name to override it.
-- **Branch-based Pages deployment:** `static/config.js` already contains `https://yubsub.onrender.com` and the root `index.html` loads it.
-
-You **do not need to create another Render service** or set an Actions variable for the current deployment.
-
-GitHub Pages remains the public website at `https://yubsub.godthefather1952.com`; Render is only the conversion API. CORS on the backend allows the custom domain and the default `godthefather1952.github.io` origin.
-
-**Important:** The Render free service may take time to wake up after inactivity, and YouTube may challenge or block cloud datacenter IPs. Neither a successful deployment nor a passing mocked test guarantees actual playlist extraction; do an end-to-end test with a small playlist you have permission to download. Restarting/free-host sleep can erase temporary in-progress ZIP jobs. Never publish YouTube session cookies.
-
-**Local alternative:** Run the Docker service locally (below). The Flask app serves the same one-page interface at `http://localhost:5000` and processes audio through your own internet connection.
-
 ## Troubleshooting: YouTube "Failed to extract any player response"
 
-This error happens **before** MP3 conversion and ZIP creation. yt-dlp received no usable YouTube player API response. It can be caused by an upstream YouTube change, stale extractor/EJS scripts, restrictions on the host's public IP, or networking issues.
+This error happens **before** MP3 conversion and ZIP creation. yt-dlp received no usable YouTube player API response. It can be caused by an upstream YouTube change, stale extractor/EJS scripts, restrictions on your public IP, or networking issues.
 
 **What the November 2026 repair does:**
-- Render's Docker image now updates `yt-dlp[default]` to the latest **nightly** available at build time (including compatible `yt-dlp-ejs` scripts).
+- The Docker image updates `yt-dlp[default]` to the latest **nightly** available at build time (including compatible `yt-dlp-ejs` scripts).
 - The downloader allows the official GitHub-hosted EJS components when needed by the Deno JS runtime.
 - For this specific failure it retries with alternate officially supported YouTube player clients (`web,mweb,tv`).
 - It captures the underlying extractor error instead of reporting a misleading missing MP3.
 - Two consecutive player-response failures stop a playlist job early with an actionable message instead of attempting all 50 tracks.
-- `/api/health` exposes `yt_dlp_version` so you can confirm the server actually updated.
 
-**What it cannot fix:** If YouTube refuses requests from Render's public datacenter IP, no app update can guarantee downloads. Confirm by testing from your Mac or another authorized residential connection. You can run the exact same app locally using the Docker or Python commands below. Do not add browser cookies to GitHub, publicly hosted environment variables, or logs.
+**What it cannot fix:** If YouTube refuses requests from your connection, no app update can guarantee downloads. Try again later or from another connection. Never share browser cookies or put them on GitHub or in logs.
 
 To update a **local** Python installation with the same nightly-based yt-dlp release channel:
 
@@ -123,7 +82,7 @@ To update a **local** Python installation with the same nightly-based yt-dlp rel
 python -m pip install --upgrade --pre "yt-dlp[default]"
 ```
 
-To confirm which version the **deployed server** uses, open `https://yubsub.onrender.com/api/health` and check the `yt_dlp_version` field. An `ok: true` health result only verifies required binaries, **not** that YouTube allows playback extraction.
+To confirm which version a local server uses, open `http://localhost:5000/api/health` and check the `yt_dlp_version` field. An `ok: true` health result only verifies required binaries, **not** that YouTube allows playback extraction.
 
 ## Run locally — Docker
 
@@ -168,7 +127,7 @@ python app.py
 |---|---|---|
 | `PORT` | 5000 | Flask / Gunicorn server port |
 | `MAX_TRACKS` | 50 | Max playlist items (hard limit 200) |
-| `MAX_ACTIVE_JOBS` | 2 | In-process concurrent conversions (Render: 1) |
+| `MAX_ACTIVE_JOBS` | 2 | In-process concurrent conversions |
 | `MAX_ARCHIVE_MB` | 400 | Combined audio payload cap |
 | `MAX_TRACK_MB` | 60 | Per-track max source/output limit |
 | `YT_COOKIES` | ./cookies.txt | Optional **private local** session cookies |
@@ -182,7 +141,7 @@ python -m pip install -r requirements.txt pytest
 python -m pytest -q
 ```
 
-Existing tests mock download/conversion and verify ZIP contents. CI also tests Pages CORS and frontend JavaScript syntax. **A live, authorized YouTube playlist test is still required** for the actual deployed backend and internet connection.
+Existing tests mock download/conversion and verify ZIP contents. **A live, authorized YouTube playlist test is still required** on a real internet connection.
 
 ## Usage rights
 
