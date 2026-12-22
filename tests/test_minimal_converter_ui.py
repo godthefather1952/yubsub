@@ -148,3 +148,14 @@ def test_page_ends_bounce_softly_without_moving_the_background():
     assert 'root.style.overscrollBehaviorY="none";' in ui
     assert 'if(calm.matches)return;' in ui
     assert 'page.style.transform="";return;' in ui
+
+
+def test_download_arcade_only_runs_during_conversions_and_uses_the_dot_grid():
+    ui = (ROOT / "static/index.html").read_text(encoding="utf-8")
+    assert '<canvas id="arcade" aria-hidden="true" hidden></canvas>' in ui
+    assert '#arcade{position:fixed;inset:0;z-index:20;width:100%;height:100%;pointer-events:none}' in ui
+    # Both canvases share one grid, so the background dots become the court.
+    assert 'const GAP=24, RADIUS=190' in ui and 'const GAP=24;  ' in ui
+    assert 'const converting=()=>!el("results").hidden&&!el("cancel").hidden;' in ui
+    assert 'event.target.closest(".workspace")' in ui
+    assert 'direction[0]?"pong":"snake"' in ui

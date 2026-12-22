@@ -146,6 +146,12 @@
     .footer{padding-top:34px;padding-bottom:35px;display:flex;align-items:start;justify-content:space-between;gap:35px}
     .footerlogo{font-weight:950;font-size:15px;letter-spacing:-.03em}
     .footerlogo em{font-style:normal;color:var(--yellow)}
+    /* Hidden arcade, drawn over the page in line with the dot field. */
+    #arcade{position:fixed;inset:0;z-index:20;width:100%;height:100%;pointer-events:none}
+    #arcade-note{position:fixed;z-index:21;transform:translateX(-50%);padding:9px 14px;border:1px solid #62604c;border-radius:10px;background:#16181bf2;color:var(--white);font-size:13px;font-weight:750;line-height:1.2;white-space:pre;pointer-events:none}
+    .headline-panel,#page{transition:opacity .45s ease}
+    .arcade-over-headline .headline-panel{opacity:0}
+    .arcade-over-page #page{opacity:.22}
     [hidden]{display:none!important}
     /* Keep the headline pinned while the converter and its results scroll. */
     @media(min-width:761px) and (min-height:520px){
@@ -162,6 +168,8 @@
 </head>
 <body>
   <canvas id="dot-field" aria-hidden="true"></canvas>
+  <canvas id="arcade" aria-hidden="true" hidden></canvas>
+  <div id="arcade-note" role="status" hidden></div>
   <div id="page">
   <div class="container">
     <header class="mast">
@@ -843,6 +851,290 @@
         seenY=y;seenAt=now;
         if(arrived&&now-wheelAt<600)nudge(-Math.sign(rate)*Math.min(700,250+Math.abs(rate)*.25));
       },{passive:true});
+    })();
+  </script>
+  <script>
+    // Hidden arcade: while a conversion runs, click outside the Conversion
+    // Studio, then press left/right for Pong or up/down for Snake. The
+    // background dots connect into a square, and the square is the court.
+    (() => {
+      "use strict";
+      const el=id=>document.getElementById(id);
+      const canvas=el("arcade"), ctx=canvas?.getContext("2d"), note=el("arcade-note");
+      const studio=document.querySelector(".workspace"), headline=document.querySelector(".headline-panel");
+      const mast=document.querySelector(".mast"), root=document.documentElement;
+      if(!ctx||!note||!studio||!headline)return;
+      const calm=matchMedia("(prefers-reduced-motion: reduce)");
+      const GAP=24;                   // must match the dot field, so its own dots become the court
+      const YELLOW="#fbe052", WHITE="#f4f3ee", TO_WIN=5;
+      const ARROWS={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+      const DIGITS=[
+        "111101101101111","010110010010111","111001111100111","111001111001111","101101111001001",
+        "111100111001111","111100111101111","111001010010010","111101111101111","111101111001111"];
+      const converting=()=>!el("results").hidden&&!el("cancel").hidden;
+      const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+      let armed=false, phase="off", mode="", form=0, paused=false, covers=false, wasRunning=false, message="";
+      let w=0,h=0,ox=0,oy=0,gaps=0,side=0,frame=0,last=0,time=0,overAt=0,noteTimer=0;
+      let pong=null, snake=null;
+      const held=new Set();
+
+      function say(text,x,y,fade){
+        clearTimeout(noteTimer);
+        note.textContent=text;note.hidden=false;
+        const half=note.offsetWidth/2+12;
+        note.style.left=clamp(x,half,Math.max(half,innerWidth-half))+"px";
+        note.style.top=clamp(y,12,innerHeight-note.offsetHeight-12)+"px";
+        if(fade)noteTimer=setTimeout(()=>{note.hidden=true;},fade);
+      }
+      function caption(){
+        if(phase==="off"||phase==="closing")return;
+        // The progress bar may be covered or below the fold, so carry the count here.
+        const progress=converting()?"   ·   "+el("count").textContent:"";
+        const text=message+progress;
+        if(note.textContent!==text||note.hidden)say(text,ox+side/2,oy+side+14);
+      }
+      function place(){
+        w=innerWidth;h=innerHeight;
+        const scale=Math.min(2,devicePixelRatio||1);
+        canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+        ctx.setTransform(scale,0,0,scale,0,0);
+        const box=studio.getBoundingClientRect(), text=headline.getBoundingClientRect();
+        covers=box.left-text.left<300;
+        const left=covers?12:Math.max(12,text.left-12), right=covers?w-12:box.left-24;
+        let top=Math.max(12,mast.getBoundingClientRect().bottom+12);
+        const bottom=h-60;
+        if(bottom-top<360)top=12;
+        const room=Math.min(right-left,bottom-top,GAP*26);
+        gaps=Math.floor(room/GAP/2)*2;side=gaps*GAP;
+        if(gaps<10)return false;
+        const snap=v=>GAP/2+GAP*Math.round((v-GAP/2)/GAP);
+        ox=covers?snap((w-side)/2):GAP/2+GAP*Math.ceil((left-GAP/2)/GAP);
+        if(ox+side>right)ox-=GAP;
+        oy=snap((top+bottom-side)/2);
+        return true;
+      }
+
+      // ---- Pong: left/right moves the bottom paddle.
+      function newPong(){
+        pong={me:side/2,cpu:side/2,score:[0,0],size:GAP*4,x:0,y:0,vx:0,vy:0,speed:0,wait:0,aim:0};
+        serve(Math.random()<.5?1:-1);
+      }
+      function serve(direction){
+        const angle=(Math.random()-.5)*.9;
+        pong.speed=side*.54;pong.x=pong.y=side/2;pong.wait=.75;pong.aim=0;
+        pong.vx=pong.speed*Math.sin(angle);pong.vy=direction*pong.speed*Math.cos(angle);
+      }
+      function stepPong(dt){
+        const p=pong, half=p.size/2, line=GAP*1.25, limit=v=>clamp(v,half+6,side-half-6);
+        p.me=limit(p.me+(held.has("ArrowRight")-held.has("ArrowLeft"))*side*.95*dt);
+        const want=p.vy<0?p.x+p.aim:side/2;
+        p.cpu=limit(p.cpu+clamp(want-p.cpu,-side*.44*dt,side*.44*dt));
+        if((p.wait-=dt)>0)return;
+        const before=p.y;
+        p.x+=p.vx*dt;p.y+=p.vy*dt;
+        if(p.x<8){p.x=8;p.vx=Math.abs(p.vx);}
+        if(p.x>side-8){p.x=side-8;p.vx=-Math.abs(p.vx);}
+        const bounce=(paddle,at,direction)=>{
+          const off=(p.x-paddle)/half;
+          if(Math.abs(off)>1.15)return;
+          p.speed=Math.min(side*1.25,p.speed*1.06);
+          const angle=clamp(off,-1,1)*.95;
+          p.vx=p.speed*Math.sin(angle);p.vy=direction*p.speed*Math.cos(angle);p.y=at;
+          p.aim=(Math.random()-.5)*p.size*.9;
+        };
+        const low=side-line-10, high=line+10;
+        if(p.vy>0&&before<=low&&p.y>low)bounce(p.me,low,-1);
+        else if(p.vy<0&&before>=high&&p.y<high)bounce(p.cpu,high,1);
+        if(p.y<0||p.y>side){
+          const winner=p.y<0?0:1;
+          p.score[winner]++;
+          if(p.score[winner]===TO_WIN){p.wait=9;finish((winner?"CPU wins ":"You win ")+p.score[winner]+"–"+p.score[1-winner]);}
+          else serve(winner?1:-1);
+        }
+      }
+      function bar(x,y,length,color){
+        ctx.strokeStyle=color;ctx.lineWidth=10;ctx.lineCap="round";
+        ctx.beginPath();ctx.moveTo(x-length/2+5,y);ctx.lineTo(x+length/2-5,y);ctx.stroke();
+      }
+      function drawPong(){
+        const p=pong;
+        bar(p.cpu,GAP*1.25,p.size,WHITE);bar(p.me,side-GAP*1.25,p.size,YELLOW);
+        if(phase==="over")return;
+        ctx.fillStyle=WHITE;ctx.beginPath();ctx.arc(p.x,p.y,7,0,7);ctx.fill();
+      }
+
+      // ---- Snake: glides dot to dot and collects songs.
+      function newSnake(direction){
+        const c=gaps/2, cells=[0,1,2,3].map(i=>[c-direction[0]*i,c-direction[1]*i]);
+        snake={cells,tail:cells[3],direction,turns:[],clock:0,pace:.135,score:0,song:null};
+        drop();
+      }
+      function drop(){
+        const taken=new Set(snake.cells.map(String)), free=[];
+        for(let a=1;a<gaps;a++)for(let b=1;b<gaps;b++)if(!taken.has(a+","+b))free.push([a,b]);
+        snake.song=free.length?free[Math.floor(Math.random()*free.length)]:null;
+      }
+      function turn(direction){
+        const s=snake, from=s.turns[s.turns.length-1]||s.direction;
+        if(s.turns.length<2&&direction[0]*from[0]+direction[1]*from[1]===0)s.turns.push(direction);
+      }
+      function stepSnake(dt){
+        const s=snake;
+        s.clock+=dt;
+        while(s.clock>=s.pace&&phase==="playing"){
+          s.direction=s.turns.shift()||s.direction;
+          const head=[s.cells[0][0]+s.direction[0],s.cells[0][1]+s.direction[1]];
+          const ate=s.song&&head[0]===s.song[0]&&head[1]===s.song[1];
+          const body=ate?s.cells:s.cells.slice(0,-1);
+          if(head[0]<1||head[1]<1||head[0]>=gaps||head[1]>=gaps||body.some(c=>c[0]===head[0]&&c[1]===head[1])){
+            s.clock=s.pace;
+            finish("Game over   ·   "+s.score+(s.score===1?" song":" songs"));
+            return;
+          }
+          s.clock-=s.pace;
+          s.cells.unshift(head);
+          if(ate){s.score++;s.pace=Math.max(.075,s.pace*.97);s.tail=s.cells[s.cells.length-1];drop();}
+          else s.tail=s.cells.pop();
+        }
+      }
+      function snakePoints(){
+        const s=snake, t=clamp(s.clock/s.pace,0,1), end=s.cells[s.cells.length-1];
+        const mix=(a,b)=>[(a[0]+(b[0]-a[0])*t)*GAP,(a[1]+(b[1]-a[1])*t)*GAP];
+        return [mix(s.cells[1],s.cells[0]),...s.cells.slice(1).map(c=>[c[0]*GAP,c[1]*GAP]),mix(s.tail,end)];
+      }
+      function drawSnake(){
+        const s=snake, points=snakePoints();
+        if(s.song){
+          const x=s.song[0]*GAP, y=s.song[1]*GAP-Math.sin(time*5)*1.5;
+          ctx.fillStyle=ctx.strokeStyle=WHITE;ctx.lineWidth=2.5;ctx.lineCap=ctx.lineJoin="round";
+          ctx.beginPath();ctx.ellipse(x-3,y+6,4.6,3.6,-.35,0,7);ctx.fill();
+          ctx.beginPath();ctx.moveTo(x+1,y+5);ctx.lineTo(x+1,y-9);ctx.quadraticCurveTo(x+2,y-4,x+7,y-3);ctx.stroke();
+        }
+        ctx.strokeStyle=YELLOW;ctx.lineWidth=13;ctx.lineCap=ctx.lineJoin="round";
+        ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke();
+        const [x,y]=points[0], [dx,dy]=s.direction;
+        ctx.fillStyle="#151515";
+        for(const e of [-3.2,3.2]){ctx.beginPath();ctx.arc(x+dx*2-dy*e,y+dy*2+dx*e,1.6,0,7);ctx.fill();}
+      }
+
+      // ---- The court.
+      function digits(lit,value,row,strength){
+        const text=String(value), start=gaps/2-Math.floor((text.length*4-1)/2);
+        [...text].forEach((digit,k)=>[...DIGITS[digit]].forEach((on,i)=>{
+          if(on==="1")lit.set((start+k*4+i%3)+","+(row-2+Math.floor(i/3)),strength);
+        }));
+      }
+      function draw(){
+        ctx.clearRect(0,0,w,h);
+        if(phase==="off")return;
+        ctx.save();ctx.translate(ox,oy);
+        const inside=clamp((form-.65)/.35,0,1);
+        ctx.globalAlpha=inside*.97;ctx.fillStyle="#0b0c0e";ctx.fillRect(0,0,side,side);
+        // Dots join up outward from each corner until the four sides meet.
+        const reach=form<.65?(1-(1-form/.65)**2)*side/2:side/2;
+        ctx.globalAlpha=1;ctx.strokeStyle=YELLOW;ctx.lineWidth=2;ctx.lineCap="round";ctx.beginPath();
+        for(const cx of [0,side])for(const cy of [0,side]){
+          ctx.moveTo(cx+(cx?-reach:reach),cy);ctx.lineTo(cx,cy);ctx.lineTo(cx,cy+(cy?-reach:reach));
+        }
+        if(reach>0)ctx.stroke();
+        ctx.fillStyle=YELLOW;
+        for(let i=0;i<=gaps;i++){
+          const along=Math.min(i,gaps-i)*GAP, near=reach-along;
+          if(near<0)continue;
+          // Each dot pops as the line arrives, then settles.
+          const r=2.6+3.4*Math.max(0,1-near/70)*(1-inside);
+          for(const [a,b] of [[i*GAP,0],[i*GAP,side],[0,i*GAP],[side,i*GAP]]){ctx.beginPath();ctx.arc(a,b,r,0,7);ctx.fill();}
+        }
+        if(inside>0){
+          const lit=new Map();
+          if(mode==="pong"){digits(lit,pong.score[1],Math.round(gaps*.28),.42);digits(lit,pong.score[0],Math.round(gaps*.72),.42);}
+          else digits(lit,snake.score,gaps/2,.3);
+          const [gx,gy]=mode==="pong"?[pong.x,pong.y]:snakePoints()[0];
+          for(let a=1;a<gaps;a++)for(let b=1;b<gaps;b++){
+            const strength=lit.get(a+","+b)||0, near=Math.max(0,1-Math.hypot(a*GAP-gx,b*GAP-gy)/90);
+            const middle=mode==="pong"&&b===gaps/2?.22:0;
+            ctx.globalAlpha=inside*Math.min(1,.13+strength+middle+near*.35);
+            ctx.beginPath();ctx.arc(a*GAP,b*GAP,strength?4.5:1.2+near*1.4,0,7);ctx.fill();
+          }
+          ctx.globalAlpha=inside;
+          if(mode==="pong")drawPong();else drawSnake();
+        }
+        ctx.restore();
+      }
+      function finish(result){
+        phase="over";overAt=time;
+        message=result+(converting()?"   ·   ← → Pong   ↑ ↓ Snake":"");
+      }
+      function start(key){
+        const direction=ARROWS[key], next=direction[0]?"pong":"snake", ready=phase==="over";
+        if(!ready&&!place())return;
+        mode=next;paused=false;wasRunning=true;held.clear();held.add(key);
+        if(mode==="pong")newPong();else newSnake(direction);
+        message=mode==="pong"?"← → move   ·   first to "+TO_WIN+"   ·   Esc to close":"Arrow keys steer   ·   Esc to close";
+        form=ready||calm.matches?1:0;phase=form?"playing":"forming";
+        root.classList.add(covers?"arcade-over-page":"arcade-over-headline");
+        canvas.hidden=false;
+        if(!ready){clearTimeout(noteTimer);note.hidden=true;}
+        cancelAnimationFrame(frame);last=performance.now();frame=requestAnimationFrame(tick);
+      }
+      function close(now){
+        if(phase==="off")return;
+        root.classList.remove("arcade-over-page","arcade-over-headline");
+        note.hidden=true;held.clear();paused=false;
+        if(now||calm.matches){phase="off";canvas.hidden=true;cancelAnimationFrame(frame);draw();}
+        else phase="closing";
+      }
+      function pause(){
+        held.clear();
+        if(phase==="playing")paused=true;
+      }
+      function tick(now){
+        const dt=Math.min(.033,Math.max(0,(now-last)/1000));
+        last=now;time+=dt;
+        if(phase==="forming"&&(form=Math.min(1,form+dt/1.15))===1)phase="playing";
+        else if(phase==="closing"&&(form=Math.max(0,form-dt/.4))===0){close(true);return;}
+        else if(phase==="playing"&&!paused){if(mode==="pong")stepPong(dt);else stepSnake(dt);}
+        if(wasRunning&&!converting()){
+          // Never cut a rally short: say so, and let the current game finish.
+          wasRunning=false;
+          const done=el("system").textContent==="COMPLETE"?"Your download is ready":"The download stopped";
+          message=done+(phase==="over"?"":"   ·   Esc to close");
+          if(phase==="over")overAt=time;
+        }
+        if(phase==="over"&&!converting()&&time-overAt>3)close();
+        if(paused){const text=message;message="Paused   ·   press an arrow key";caption();message=text;}
+        else if(form>.65)caption();
+        draw();
+        if(phase!=="off")frame=requestAnimationFrame(tick);
+      }
+
+      document.addEventListener("click",event=>{
+        if(!(event.target instanceof Element))return;
+        const inCourt=phase!=="off"&&event.clientX>=ox&&event.clientX<=ox+side&&event.clientY>=oy&&event.clientY<=oy+side;
+        if(inCourt)return;
+        if(event.target.closest(".workspace")){armed=false;note.hidden=true;close();return;}
+        if(event.target.closest("a,button")||!converting())return;
+        armed=true;
+        if(phase==="off")say("← → Pong   ↑ ↓ Snake",event.clientX,event.clientY+18,5000);
+      });
+      addEventListener("keydown",event=>{
+        if(event.key==="Escape"&&phase!=="off"){close();return;}
+        const direction=ARROWS[event.key];
+        if(!direction||!armed||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+        if(event.target instanceof Element&&event.target.closest("input,select,textarea"))return;
+        const live=phase==="forming"||phase==="playing";
+        if(!live&&!converting())return;
+        event.preventDefault();         // arrows play the game instead of scrolling
+        if(event.repeat)return;
+        if(live){
+          paused=false;held.add(event.key);
+          if(mode==="snake")turn(direction);
+        }else if(phase==="off"||(phase==="over"&&time-overAt>.6))start(event.key);
+      });
+      addEventListener("keyup",event=>held.delete(event.key));
+      addEventListener("blur",pause);
+      document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();});
+      addEventListener("resize",()=>close(true));
     })();
   </script>
 </body>
