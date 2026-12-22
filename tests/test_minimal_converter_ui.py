@@ -159,3 +159,8 @@ def test_download_arcade_only_runs_during_conversions_and_uses_the_dot_grid():
     assert 'const converting=()=>!el("results").hidden&&!el("cancel").hidden;' in ui
     assert 'event.target.closest(".workspace")' in ui
     assert 'direction[0]?"pong":"snake"' in ui
+
+
+def test_page_stays_readable_with_the_windows_default_encoding():
+    # Windows runners read text as cp1252 unless told otherwise.
+    (ROOT / "static/index.html").read_bytes().decode("cp1252")

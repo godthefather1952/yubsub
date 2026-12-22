@@ -1063,14 +1063,14 @@
       }
       function finish(result){
         phase="over";overAt=time;
-        message=result+(converting()?"   ·   ← → Pong   ↑ ↓ Snake":"");
+        message=result+(converting()?"   ·   \u2190 \u2192 Pong   \u2191 \u2193 Snake":"");
       }
       function start(key){
         const direction=ARROWS[key], next=direction[0]?"pong":"snake", ready=phase==="over";
         if(!ready&&!place())return;
         mode=next;paused=false;wasRunning=true;held.clear();held.add(key);
         if(mode==="pong")newPong();else newSnake(direction);
-        message=mode==="pong"?"← → move   ·   first to "+TO_WIN+"   ·   Esc to close":"Arrow keys steer   ·   Esc to close";
+        message=mode==="pong"?"\u2190 \u2192 move   ·   first to "+TO_WIN+"   ·   Esc to close":"Arrow keys steer   ·   Esc to close";
         form=ready||calm.matches?1:0;phase=form?"playing":"forming";
         root.classList.add(covers?"arcade-over-page":"arcade-over-headline");
         canvas.hidden=false;
@@ -1115,7 +1115,7 @@
         if(event.target.closest(".workspace")){armed=false;note.hidden=true;close();return;}
         if(event.target.closest("a,button")||!converting())return;
         armed=true;
-        if(phase==="off")say("← → Pong   ↑ ↓ Snake",event.clientX,event.clientY+18,5000);
+        if(phase==="off")say("\u2190 \u2192 Pong   \u2191 \u2193 Snake",event.clientX,event.clientY+18,5000);
       });
       addEventListener("keydown",event=>{
         if(event.key==="Escape"&&phase!=="off"){close();return;}
