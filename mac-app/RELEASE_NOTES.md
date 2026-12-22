@@ -1,18 +1,11 @@
-# YUBSUB Desktop v0.8.0 — SoundCloud and a new look
+# YUBSUB Desktop v0.9.0 — Play while you wait
 
 ## New
-- SoundCloud tracks, sets, Discover playlists and share links, exported as MP3,
-  FLAC or WAV with artwork. The Album field is left blank.
-- Better Spotify matching, including non-Latin titles and collaborations. If one
-  verified recording fails to download, YUBSUB tries another.
-- Missing Spotify album names are looked up separately from artwork.
-- Animated dot background that follows the pointer, smoother format and bitrate
-  sliders, and a playlist preview you can scroll through.
-- Windows and Linux: a soft bounce at the top and bottom of the page.
-
-## Fixed
-- Spotify songs with a percent sign or brackets in the title now download.
-- Songs that cannot be downloaded are listed simply as "Song failed".
+- Pong and Snake while your songs or playlists download. Click anywhere outside
+  the Conversion Studio, then press left or right for Pong, or up or down for
+  Snake. The background dots connect to form the court.
+- The track count stays visible under the game, and the current game can be
+  finished after the download is ready. Press Esc to close it.
 
 ## Important
 - Spotify links identify songs; the audio comes from matching YouTube recordings,
@@ -24,6 +17,6 @@
 - Updates remain signed and require the user's approval.
 
 ## Rollback
-- [macOS v0.7.1](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.7.1)
-- [Windows v0.7.1](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.7.1)
-- [Linux and ChromeOS v0.7.1](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.7.1)
+- [macOS v0.8.0](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.8.0)
+- [Windows v0.8.0](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.8.0)
+- [Linux and ChromeOS v0.8.0](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.8.0)
