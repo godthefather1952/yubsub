@@ -26,6 +26,7 @@ DIGEST = re.compile(r"^[0-9a-f]{64}$")
 CACHE_SECONDS = 300
 _cache_at = 0.0
 _cached_release = None
+_running_version = None
 
 
 def resources_dir():
@@ -33,6 +34,16 @@ def resources_dir():
 
 
 def current_version():
+    """The version of this process, even after a new .deb replaced its files."""
+    return _running_version or installed_version()
+
+
+def pin_running_version():
+    global _running_version
+    _running_version = installed_version()
+
+
+def installed_version():
     version = (resources_dir() / "chromeos-app" / "VERSION").read_text(
         encoding="utf-8").strip()
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):

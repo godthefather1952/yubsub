@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0c0e">
-  <meta name="yubsub-release-channel" content="v0.9.0">
+  <meta name="yubsub-release-channel" content="v0.10.0">
   <meta name="description" content="YUBSUB by 2.wav. Turn authorized YouTube playlists into organized MP3 ZIP archives.">
   <title>YUBSUB — Your playlist. One ZIP.</title>
   <style>
@@ -152,6 +152,20 @@
     .headline-panel,#page{transition:opacity .45s ease}
     .arcade-over-headline .headline-panel{opacity:0}
     .arcade-over-page #page{opacity:.22}
+    /* Required update: covers the app until the new version is installed. */
+    #update-gate{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:20px;overflow:auto;background:#0b0c0ef2}
+    .gate-card{width:min(100%,470px);padding:32px;border:1px solid #5a5750;border-top:4px solid var(--yellow);border-radius:20px;background:var(--surface);box-shadow:0 22px 90px #000b;outline:0}
+    .gate-card h2{margin:0;font-size:25px;font-weight:950;letter-spacing:-.03em;line-height:1.15}
+    .gate-versions{margin:9px 0 0;color:var(--yellow);font-size:13px;font-weight:850}
+    #gate-text{margin:17px 0 0;color:#cfcec8;font-size:14px;line-height:1.6}
+    .gate-steps{margin:16px 0 0;padding-left:21px;color:#cfcec8;font-size:14px;line-height:1.8}
+    .gate-meter{height:9px;margin-top:22px;border-radius:20px;background:#323438;overflow:hidden}
+    #gate-fill{height:100%;width:0;border-radius:20px;background:var(--yellow);transition:width .35s}
+    .gate-meter.waiting #gate-fill{width:35%;animation:gate-wait 1.3s ease-in-out infinite alternate}
+    @keyframes gate-wait{to{transform:translateX(186%)}}
+    #gate-action{width:100%;margin-top:22px;padding:15px;border:0;border-radius:11px;background:var(--yellow);color:#171717;font-size:14px;font-weight:900}
+    #gate-action:focus-visible{outline:2px solid white;outline-offset:3px}
+    .update-required{overflow:hidden}
     [hidden]{display:none!important}
     /* Keep the headline pinned while the converter and its results scroll. */
     @media(min-width:761px) and (min-height:520px){
@@ -170,6 +184,16 @@
   <canvas id="dot-field" aria-hidden="true"></canvas>
   <canvas id="arcade" aria-hidden="true" hidden></canvas>
   <div id="arcade-note" role="status" hidden></div>
+  <div id="update-gate" role="alertdialog" aria-modal="true" aria-labelledby="gate-title" aria-describedby="gate-text" hidden>
+    <div class="gate-card" id="gate-card" tabindex="-1">
+      <h2 id="gate-title">YUBSUB is out of date</h2>
+      <p class="gate-versions" id="gate-versions"></p>
+      <p id="gate-text" aria-live="polite"></p>
+      <ol class="gate-steps" id="gate-steps" hidden><li>Open the file that just downloaded.</li><li>Choose <b>Install</b>.</li><li>Open YUBSUB again.</li></ol>
+      <div class="gate-meter" id="gate-meter" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100" hidden><div id="gate-fill"></div></div>
+      <button type="button" id="gate-action" hidden></button>
+    </div>
+  </div>
   <div id="page">
   <div class="container">
     <header class="mast">
@@ -177,7 +201,7 @@
         <span class="brandicon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 18V14M9 24V8M14 20V12M19 27V5M24 22V10M29 18V14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>
         <span class="brandwords"><span class="brandname">yubsub<span style="color:var(--yellow)">.</span></span><span class="byline">BY 2.WAV</span></span>
       </a>
-      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.9.0</span></div>
+      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.10.0</span></div>
     </header>
     <main class="main">
       <section class="headline-panel" aria-labelledby="headline">
@@ -429,78 +453,128 @@
           el("system").textContent="OFFLINE";end();
         }
       }
-      // Only the native macOS app exposes this bridge. The GitHub Pages
-      // converter never displays a nonfunctional update button.
-      // Native Mac/Windows use their existing signed desktop updater.
-      // ChromeOS Linux serves signed .deb updates from its local converter.
-      let chromeosDesktop = null;
-      let chromeosUpdateVersion = null;
-      async function checkChromeOSDaily() {
-        if(!chromeosDesktop?.updates)return;
-        const key="yubsub-chromeos-last-update-check";
-        let last=0;
-        try {last=Number(localStorage.getItem(key)||0);} catch {}
-        if(last>0 && Date.now()-last<24*60*60*1000)return;
-        try {
-          const result=await api("/api/chromeos/update/check");
-          if(!result.ok)return;
-          try {localStorage.setItem(key,String(Date.now()));} catch {}
-          if(result.update_available){
-            chromeosUpdateVersion=result.version;
-            el("updates").textContent="UPDATE AVAILABLE · "+result.version;
-            el("updates").hidden=false;
+      // Required updates. Every time YUBSUB opens it asks the desktop app for
+      // the newest signed release. If this copy is older, #update-gate covers
+      // the app until the new version is installed. Being offline never locks
+      // anyone out: a check that cannot finish leaves the app usable.
+      const wait = ms => new Promise(done=>setTimeout(done,ms));
+      let updater=null, required=null, checkingUpdate=null;
+      const nativeUpdater = bridge => ({
+        check:()=>bridge.check_for_update(),
+        async install(found){
+          if(found.misplaced){   // macOS blocks updates outside Applications.
+            showGate("Quit YUBSUB, move it into your Applications folder, then open it from there. It will update after that.");
+            return;
           }
-        } catch {}
-      }
-      window.addEventListener("pywebviewready",async()=>{
-        try {
-          if(await window.pywebview.api.available()) el("updates").hidden=false;
-        } catch {}
+          const started=await bridge.start_update();
+          if(!started.ok)throw Error(started.error||"The update could not start.");
+          if(found.method==="sparkle"){
+            showGate("Choose Install Update in the window that just opened. YUBSUB closes and reopens on the new version.",{action:"SHOW UPDATE WINDOW"});
+            return;
+          }
+          for(;;){
+            const now=await bridge.update_progress();
+            if(now.state==="error")throw Error(now.error);
+            if(now.state==="current"){location.reload();return;}
+            if(now.state==="installing"){showGate("Installing. YUBSUB will close and reopen by itself.",{percent:100});return;}
+            showGate(found.portable
+              ?"Downloading the new version. It will be installed on this PC and open by itself. Use that copy from now on."
+              :"Downloading the new version. YUBSUB will close and reopen by itself.",{percent:now.percent});
+            await wait(400);
+          }
+        }
       });
-      if(LOCAL){
-        fetch("/api/chromeos/version",{cache:"no-store"})
-          .then(response=>response.ok?response.json():null)
-          .then(info=>{
-            if(info?.platform==="chromeos-linux"){
-              chromeosDesktop=info;
-              if(info.updates){
-                el("updates").hidden=false;
-                checkChromeOSDaily();
-              }
-            }
-          }).catch(()=>{});
+      const linuxUpdater = {
+        check:()=>api("/api/chromeos/update/check"),
+        async install(){
+          showGate("Downloading and verifying the new version.",{percent:null});
+          const ready=await api("/api/chromeos/update/prepare",{method:"POST"});
+          const link=document.createElement("a");
+          link.href=ready.download;link.download=ready.filename;
+          document.body.append(link);link.click();link.remove();
+          showGate("The new version is in your downloads. To finish:",{steps:true,action:"DOWNLOAD AGAIN"});
+        }
+      };
+      function showGate(text,{percent,steps=false,action=""}={}){
+        el("gate-versions").textContent="You have "+(required.current||"an older version")+". Version "+required.version+" is required.";
+        if(el("gate-text").textContent!==text)el("gate-text").textContent=text;
+        el("gate-steps").hidden=!steps;
+        el("gate-meter").hidden=percent===undefined;
+        el("gate-meter").classList.toggle("waiting",percent===null);
+        el("gate-fill").style.width=percent==null?"":percent+"%";
+        if(percent==null)el("gate-meter").removeAttribute("aria-valuenow");
+        else el("gate-meter").setAttribute("aria-valuenow",String(percent));
+        el("gate-action").hidden=!action;
+        el("gate-action").textContent=action;
+        if(el("update-gate").hidden){
+          el("update-gate").hidden=false;
+          document.documentElement.classList.add("update-required");
+          el("page").inert=true;
+          el("gate-card").focus();
+        }
       }
+      async function installUpdate(){
+        try{await updater.install(required);}
+        catch(e){showGate(e.message||"The update did not finish.",{action:"TRY AGAIN"});}
+      }
+      // Never cover a running conversion or a finished file that may not be
+      // saved yet. The update then applies to the next conversion or opening.
+      const keepOpen = () => busy||!el("results").hidden&&!el("download").hidden;
+      function requireUpdate(){
+        el("updates").textContent="UPDATE REQUIRED";
+        if(keepOpen()||!el("update-gate").hidden)return;
+        showGate("Starting the update.");
+        installUpdate();
+      }
+      const checkForUpdate = () => checkingUpdate ||= (async()=>{
+        const found=await updater.check();
+        if(!found.ok)throw Error(found.error||"Could not check for updates.");
+        if(found.update_available){required=found;requireUpdate();}
+        return found;
+      })().finally(()=>{checkingUpdate=null;});
+      async function startUpdater(kind){
+        if(updater)return;
+        updater=kind;
+        el("updates").hidden=false;
+        for(const delay of [0,10000,60000]){   // Wi-Fi may still be reconnecting.
+          await wait(delay);
+          try{await checkForUpdate();return;}catch{}
+        }
+      }
+      async function connectNative(){
+        const bridge=window.pywebview?.api;
+        try{if(bridge&&await bridge.available())startUpdater(nativeUpdater(bridge));}catch{}
+      }
+      window.addEventListener("pywebviewready",connectNative);
+      if(window.pywebview?.api?.available)connectNative();
+      if(LOCAL){
+        const linuxVersion=()=>fetch("/api/chromeos/version",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null);
+        linuxVersion().then(info=>{
+          if(info?.platform!=="chromeos-linux"||!info.updates)return;
+          startUpdater(linuxUpdater);
+          // The new version takes over this address, so unlock this tab too.
+          setInterval(async()=>{
+            if(el("update-gate").hidden)return;
+            const now=await linuxVersion();
+            if(now?.version&&now.version!==info.version)location.reload();
+          },3000);
+        });
+      }
+      el("gate-action").addEventListener("click",()=>{
+        el("gate-action").hidden=true;
+        installUpdate();
+      });
       el("updates").addEventListener("click",async()=>{
         if(busy){error("Finish or cancel the current conversion before updating.");return;}
         clearError();
-        try {
-          if(chromeosDesktop){
-            const status=await api("/api/chromeos/update/check");
-            if(!status.ok)throw Error(status.error||"Update check failed.");
-            if(!status.update_available){
-              chromeosUpdateVersion=null;
-              alert("YUBSUB "+chromeosDesktop.version+" is up to date.");
-              return;
-            }
-            chromeosUpdateVersion=status.version;
-            if(!confirm("YUBSUB "+status.version+" is available for ChromeOS. Download the signature-verified .deb installer?"))return;
-            el("updates").disabled=true;
-            el("updates").textContent="VERIFYING UPDATE…";
-            const ready=await api("/api/chromeos/update/prepare",{method:"POST"});
-            if(!ready.ok)throw Error(ready.error||"Could not verify the update.");
-            const link=document.createElement("a");
-            link.href=ready.download;
-            link.download=ready.filename;
-            document.body.append(link);
-            link.click();
-            link.remove();
-            alert("Verified update downloading. Open the downloaded .deb in ChromeOS Files and choose Install. YUBSUB never installs packages without your permission.");
-            return;
-          }
-          const result=await window.pywebview.api.check();
-          if(!result.ok)error(result.error||"Update check could not start.");
-        } catch(e){error("Unable to check for updates: "+e.message);}
-        finally {el("updates").disabled=false;el("updates").textContent=chromeosUpdateVersion?"UPDATE AVAILABLE · "+chromeosUpdateVersion:"CHECK FOR UPDATES";}
+        if(required){showGate("Starting the update.");installUpdate();return;}
+        const button=el("updates");
+        button.disabled=true;button.textContent="CHECKING…";
+        try{
+          const found=await checkForUpdate();
+          if(!found.update_available){button.textContent="UP TO DATE";await wait(2500);}
+        }catch(e){error(e.message);}
+        finally{button.disabled=false;button.textContent=required?"UPDATE REQUIRED":"CHECK FOR UPDATES";}
       });
       // WKWebView treats audio files as playable media and may navigate to them
       // instead of downloading. A native Save As dialog writes MP3/FLAC/WAV to disk.
@@ -570,6 +644,7 @@
       });
       el("form").addEventListener("submit",async event=>{
         event.preventDefault();if(busy||previewingSpotify)return;
+        if(required){showGate("Starting the update.");installUpdate();return;}
         const link=el("url").value.trim();
         clearError();
         clearTimeout(pollTimer);jobId=null;retries=0;startUI();

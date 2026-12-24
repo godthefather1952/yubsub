@@ -30,13 +30,11 @@ def test_macos_and_windows_save_as_reuse_all_audio_formats():
     assert 'extension = "." + audio_format' in windows
 
 
-def test_chromeos_shows_daily_signed_updates_but_does_not_install():
+def test_chromeos_checks_signed_updates_on_every_open():
     source = read("static/index.html")
     linux = read("chromeos-app/linux_updater.py")
-    assert "checkChromeOSDaily()" in source
     assert '"/api/chromeos/update/check"' in source
-    assert "24*60*60*1000" in source
-    assert "chromeosUpdateVersion" in source
+    assert "24*60*60*1000" not in source
     assert "CONTEXT = b\"YUBSUB-CHROMEOS-UPDATE-V1" in linux
     assert "check_for_update" in linux
     assert "prepare_update" in linux
@@ -48,7 +46,7 @@ def test_desktop_release_versions_are_synced_for_wav():
         read("windows-app/VERSION").strip(),
         read("chromeos-app/VERSION").strip(),
     ]
-    assert versions == ["0.9.0", "0.9.0", "0.9.0"]  # v0.6.2 isolated test builds
+    assert versions == ["0.10.0", "0.10.0", "0.10.0"]  # v0.6.2 isolated test builds
 
 
 def test_releases_publish_to_distinct_signed_channels():
@@ -68,8 +66,8 @@ def test_releases_publish_to_distinct_signed_channels():
 def test_macos_and_chromeos_bundle_the_same_v062_interface():
     ui = read("static/index.html")
     assert ui == read("index.html")
-    assert "v0.9.0" in ui
-    assert 'content="v0.9.0"' in ui
+    assert "v0.10.0" in ui
+    assert 'content="v0.10.0"' in ui
     for marker in (
         'id="format-pill-group"',
         'class="format-selection-pill"',

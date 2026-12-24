@@ -151,13 +151,21 @@ class DesktopAPI:
         from win_updater import updater_available
         return updater_available()
 
-    def check(self):
+    def check_for_update(self):
+        from win_updater import check_for_update
+        return check_for_update()
+
+    def start_update(self):
         import app as backend
         with backend.LOCK:
             if any(job["status"] not in backend.FINAL for job in backend.JOBS.values()):
                 return {"ok": False, "error": "Finish or cancel your conversion before updating."}
-        from win_updater import check_for_updates
-        return check_for_updates(interactive=True)
+        from win_updater import start_update
+        return start_update()
+
+    def update_progress(self):
+        from win_updater import update_progress
+        return update_progress()
 
 
 def launch():
@@ -176,19 +184,9 @@ def launch():
             width=1120, height=820, min_size=(600, 480),
             background_color="#121212", js_api=DesktopAPI(),
         )
-        # A passive daily check mirrors the Mac updater. It prompts before
-        # downloading or launching an installer and skips active conversions.
-        def after_window_starts():
-            import time
-            time.sleep(12)
-            with backend.LOCK:
-                busy = any(j["status"] not in backend.FINAL for j in backend.JOBS.values())
-            if not busy:
-                from win_updater import maybe_check_daily
-                maybe_check_daily()
-
+        # The page checks for updates every time it opens (static/index.html).
         # Native Edge WebView2 (Chromium), using per-user application storage.
-        webview.start(after_window_starts, gui="edgechromium", debug=False)
+        webview.start(gui="edgechromium", debug=False)
     finally:
         server.shutdown()
         server.server_close()

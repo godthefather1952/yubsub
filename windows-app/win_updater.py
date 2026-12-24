@@ -4,7 +4,6 @@ The signed release manifest binds version, filename, size and SHA-256.
 Windows releases are separate from macOS's Sparkle 'latest' feed.
 """
 import base64
-import ctypes
 import hashlib
 import json
 import os
@@ -133,12 +132,7 @@ def _verified_release():
     return manifest, assets[expected_name]
 
 
-def _show(message, title="YUBSUB for Windows", yes_no=False):
-    flags = 0x20 | (0x04 if yes_no else 0)  # Question icon and Yes/No if requested.
-    return ctypes.windll.user32.MessageBoxW(None, message, title, flags)
-
-
-def _download_verified(manifest, url):
+def _download_verified(manifest, url, on_progress=None):
     folder = Path(tempfile.mkdtemp(prefix="yubsub-update-"))
     path = folder / manifest["installer"]
     actual = hashlib.sha256()
@@ -155,6 +149,8 @@ def _download_verified(manifest, url):
                     raise ValueError("Update larger than signed size")
                 actual.update(chunk)
                 stream.write(chunk)
+                if on_progress:
+                    on_progress(int(100 * total / manifest["size"]))
         if total != manifest["size"] or actual.hexdigest() != manifest["sha256"]:
             raise ValueError("Update signature payload check failed")
         return path
@@ -167,61 +163,96 @@ def _download_verified(manifest, url):
         raise
 
 
-def check_for_updates(interactive=True):
-    """Only install after an explicit user action and a verified download."""
+# One update at a time. The interface polls this while its update screen is up.
+_progress = {"state": "idle", "percent": 0}
+_progress_lock = threading.Lock()
+
+
+def _set_progress(**values):
+    with _progress_lock:
+        _progress.update(values)
+
+
+def update_progress():
+    with _progress_lock:
+        return dict(_progress)
+
+
+def portable_copy():
+    """The portable ZIP has no uninstaller. Setup installs YUBSUB beside it."""
+    return not (Path(sys.executable).resolve().parent / "unins000.exe").is_file()
+
+
+def check_for_update():
+    """Report whether a newer signed release exists. Never downloads it."""
     if not updater_available():
         return {"ok": False, "error": "Secure Windows updates are not configured."}
     try:
         update = _verified_release()
-        if not update:
-            if interactive:
-                _show("YUBSUB " + installed_version() + " is up to date.")
-            return {"ok": True, "update_available": False}
-        manifest, url = update
-        if not interactive:
-            return {"ok": True, "update_available": True, "version": manifest["version"]}
-        if _show("YUBSUB " + manifest["version"] + " is available.\n\n"
-                 "Download the verified installer and update now?", yes_no=True) != 6:
-            return {"ok": True, "update_available": True, "declined": True}
-        installer = _download_verified(manifest, url)
-        subprocess.Popen([str(installer), "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
-                         close_fds=True)
-        # Installer uses Restart Manager to close/replace this application.
-        # Also request the UI close to avoid a locked running executable.
-        def close_window():
-            time.sleep(1)
-            try:
-                import webview
-                if webview.windows:
-                    webview.windows[0].destroy()
-            except Exception:
-                pass
-        threading.Thread(target=close_window, daemon=True).start()
-        return {"ok": True, "update_available": True, "installer_started": True}
+        current = installed_version()
     except Exception:
-        return {"ok": False, "error": "Could not verify a Windows update. Try again later."}
+        return {"ok": False, "error": "Could not check for updates. Try again later."}
+    if not update:
+        return {"ok": True, "update_available": False, "current": current}
+    version = update[0]["version"]
+    return {"ok": True, "update_available": True, "current": current, "version": version,
+            "portable": portable_copy()}
 
 
-def maybe_check_daily():
-    """Sparkle-like daily startup check; never installs without confirmation."""
-    if not updater_available():
-        return
+def _installer_environment():
+    # Setup relaunches YUBSUB. PyInstaller's private variables would make that
+    # new process believe it belongs to the version being replaced.
+    return {key: value for key, value in os.environ.items()
+            if not key.upper().startswith(("_PYI_", "_MEIPASS"))}
+
+
+def _run_installer(installer):
+    # Shows Setup's progress window but asks nothing; /RELAUNCH is handled by
+    # installer.iss and reopens YUBSUB once the new version is in place.
+    subprocess.Popen(
+        [str(installer), "/SILENT", "/SP-", "/NOCANCEL", "/NORESTART",
+         "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS",
+         "/NORESTARTAPPLICATIONS", "/RELAUNCH=1"],
+        close_fds=True, env=_installer_environment())
+
+
+def _close_window():
+    # Unlock YUBSUB.exe so Setup can replace it.
+    time.sleep(1.5)
     try:
-        local = os.environ.get("LOCALAPPDATA")
-        if not local:
+        import webview
+        if webview.windows:
+            webview.windows[0].destroy()
+    except Exception:
+        pass
+
+
+def _install_update():
+    try:
+        update = _verified_release()
+        if not update:
+            _set_progress(state="current")
             return
-        stamp = Path(local) / "YUBSUB" / "last-update-check.txt"
-        stamp.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            last_check = float(stamp.read_text(encoding="ascii"))
-        except (OSError, ValueError):
-            last_check = 0.0
-        now = time.time()
-        if 0 <= now - last_check < 86400:
-            return
-        stamp.write_text(str(now), encoding="ascii")
-        result = check_for_updates(interactive=False)
-        if result.get("update_available"):
-            check_for_updates(interactive=True)
-    except (OSError, ValueError):
+        manifest, url = update
+        installer = _download_verified(
+            manifest, url, lambda percent: _set_progress(percent=percent))
+        _set_progress(state="installing", percent=100)
+        _run_installer(installer)
+    except Exception:
+        _set_progress(state="error", error="The update could not be downloaded or verified. "
+                                           "Check your connection and try again.")
         return
+    _close_window()
+
+
+def start_update():
+    """Download, verify and install the newest signed release, then relaunch."""
+    if not updater_available():
+        return {"ok": False, "error": "Secure Windows updates are not configured."}
+    with _progress_lock:
+        if _progress["state"] in ("downloading", "installing"):
+            return {"ok": True}
+        _progress.clear()
+        _progress.update(state="downloading", percent=0)
+    threading.Thread(target=_install_update, daemon=True, name="yubsub-update").start()
+    return {"ok": True}

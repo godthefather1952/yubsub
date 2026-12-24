@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from flask import jsonify, request, send_file
 
@@ -26,6 +26,8 @@ last_activity = time.monotonic()
 last_activity_lock = threading.Lock()
 prepared_update = None
 prepared_lock = threading.Lock()
+running_server = None
+LOCAL_ORIGINS = (None, "http://localhost:" + str(PORT), "http://127.0.0.1:" + str(PORT))
 
 
 def resources_dir():
@@ -73,7 +75,8 @@ def register_routes():
             if not result:
                 return jsonify(ok=True, update_available=False, version=current_version())
             manifest, _ = result
-            return jsonify(ok=True, update_available=True, version=manifest["version"])
+            return jsonify(ok=True, update_available=True, version=manifest["version"],
+                           current=current_version())
         except Exception:
             backend.app.logger.exception("ChromeOS update check failed")
             return jsonify(ok=False, error="Could not securely check ChromeOS updates."), 503
@@ -84,9 +87,7 @@ def register_routes():
         if not updater_available():
             return jsonify(error="Secure Chromebook updates are not configured."), 503
         # Do not let an unrelated website trigger a large local download.
-        if request.headers.get("Origin") not in (
-            None, "http://localhost:" + str(PORT), "http://127.0.0.1:" + str(PORT),
-        ):
+        if request.headers.get("Origin") not in LOCAL_ORIGINS:
             return jsonify(error="Cross-origin update requests are forbidden."), 403
         with backend.LOCK:
             if any(j["status"] not in backend.FINAL for j in backend.JOBS.values()):
@@ -119,6 +120,20 @@ def register_routes():
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @backend.app.post("/api/chromeos/quit")
+    def chromeos_quit():
+        """Let a newly installed YUBSUB take over from this older process."""
+        if request.headers.get("Origin") not in LOCAL_ORIGINS:
+            return jsonify(error="Cross-origin requests are forbidden."), 403
+        with backend.LOCK:
+            if any(j["status"] not in backend.FINAL for j in backend.JOBS.values()):
+                return jsonify(error="A conversion is running."), 409
+        if running_server is None:
+            return jsonify(error="YUBSUB is not running as an app."), 409
+        # shutdown() waits for the server loop, so it cannot run in this request.
+        threading.Thread(target=running_server.shutdown, daemon=True).start()
+        return jsonify(ok=True)
+
 
 def smoke_test():
     """Verify bundled local assets, architecture and web API without downloads."""
@@ -146,7 +161,7 @@ def smoke_test():
     assert page.data == bundled_ui, "ChromeOS Flask page differs from bundled UI"
     for marker in (b'id="format-pill-group"', b'class="format-selection-pill"',
                    b'id="bitrate-slider"', b'data-bitrate="320"',
-                   b'v0.9.0'):
+                   b'v0.10.0'):
         assert marker in bundled_ui, f"ChromeOS UI missing {marker!r}"
     assert b'id="bitrate-value"' not in bundled_ui
     assert client.get("/static/config.js").status_code == 200
@@ -162,17 +177,33 @@ def tools_dir(program):
     return shutil.which(program) or ""
 
 
-def existing_app_url():
-    """Reconnect a launcher click to our own existing loopback server."""
+def running_version():
+    """Version of the YUBSUB already serving our loopback port, if any."""
     import socket
     try:
         with urlopen("http://127.0.0.1:" + str(PORT) + "/api/chromeos/version", timeout=1.5) as response:
             data = json.load(response)
         if data.get("app") == "YUBSUB" and data.get("platform") == "chromeos-linux":
-            return "http://localhost:" + str(PORT) + "/"
+            return str(data.get("version") or "unknown")
     except (OSError, URLError, ValueError, TimeoutError, socket.timeout):
         pass
     return None
+
+
+def replace_running_app():
+    """Close an older YUBSUB left open after an update. False if it must stay."""
+    try:
+        with urlopen(Request("http://127.0.0.1:" + str(PORT) + "/api/chromeos/quit",
+                             data=b"", method="POST"), timeout=5):
+            pass
+    except (OSError, ValueError):
+        return False  # Mid-conversion, or a version from before this endpoint.
+    for _ in range(40):
+        if running_version() is None:
+            time.sleep(0.5)  # Give the old process time to release the port.
+            return True
+        time.sleep(0.25)
+    return False
 
 
 def open_chromeos_browser(url):
@@ -191,17 +222,21 @@ def open_chromeos_browser(url):
 
 
 def run():
+    global running_server
     from werkzeug.serving import make_server
+    from linux_updater import installed_version, pin_running_version
     backend = _backend()
-    existing = existing_app_url()
-    if existing:
-        open_chromeos_browser(existing)
+    pin_running_version()
+    existing = running_version()
+    if existing and (existing == installed_version() or not replace_running_app()):
+        open_chromeos_browser("http://localhost:" + str(PORT) + "/")
         return
 
     try:
         server = make_server("127.0.0.1", PORT, backend.app, threaded=True)
     except OSError:
         raise SystemExit("YUBSUB cannot bind localhost:8765. Close the existing program and retry.")
+    running_server = server
 
     # Avoid idle YUBSUB processes keeping Chromebook Linux running forever.
     stop_idle = threading.Event()

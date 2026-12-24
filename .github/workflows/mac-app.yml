@@ -86,6 +86,11 @@ jobs:
           mkdir -p release
           cp "dist/${{ matrix.filename }}" release/
 
+      - name: Update an outdated copy for real
+        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')
+        timeout-minutes: 15
+        run: bash scripts/test_mac_update.sh
+
       # Release-branch test builds go to one unpublished draft instead of using
       # Actions artifact storage. The draft must already exist.
       - name: Add test build to the unpublished draft release
@@ -98,6 +103,14 @@ jobs:
           tag="desktop-test-${GITHUB_REF_NAME#release/}"
           test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true"
           gh release upload "$tag" "dist/${{ matrix.filename }}" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Save update test screenshots to the unpublished draft
+        if: always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "desktop-test-${GITHUB_REF_NAME#release/}" update-test/*.png --repo "$GITHUB_REPOSITORY" --clobber || true
 
       # Release files travel through the Actions cache, not artifact storage.
       - name: Pass release files to the release job

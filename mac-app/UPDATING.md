@@ -44,9 +44,15 @@ the `feature/secure-auto-updates-v04` branch, or push a small follow-up commit.
 
 ## How updates work
 
-- YUBSUB checks GitHub's latest stable release **once per day** while running.
-- The native Sparkle dialog offers users **Update Now / Later**.
+- From v0.10.0, YUBSUB asks Sparkle for a newer release **every time it opens**.
+- If there is one, YUBSUB is covered by an "out of date" screen and Sparkle's
+  update window opens. Releases are marked critical in the feed, so that window
+  has no Skip or Later button.
+- If the check cannot finish (for example, offline), YUBSUB opens normally.
 - A **Check for Updates** control is also shown inside the Mac app.
+- **Every published release is therefore required for everyone on v0.10.0 or
+  later. Publish only builds you have tested.** To withdraw a bad release,
+  publish a fixed one with a higher version number.
 - Each architecture has its own update feed, hosted as GitHub Release assets:
   - `https://github.com/godthefather1952/yubsub/releases/latest/download/appcast-Intel.xml`
   - `https://github.com/godthefather1952/yubsub/releases/latest/download/appcast-Apple-Silicon.xml`
@@ -56,7 +62,8 @@ the `feature/secure-auto-updates-v04` branch, or push a small follow-up commit.
 - Mac builds do not bundle the private key or download arbitrary executables.
 - Sparkle controls installation, replacement/relaunch and error recovery.
 - The "Check for Updates" action is blocked while a conversion job is active.
-  Automatic checks **never silently install** updates; users must choose.
+  An update found during a
+  conversion waits until that conversion is done.
 - This is separate from Apple Developer ID signing/notarization. Until those
   are enabled, a first-launch Gatekeeper warning may still occur.
 

@@ -1,6 +1,6 @@
 # YUBSUB — Playlist in. Audio out.
 
-## Official YUBSUB v0.9.0
+## Official YUBSUB v0.10.0
 
 **Stable:** YouTube video/playlist conversion, SoundCloud tracks and sets, and
 Spotify song, album and playlist matching. The verified MP3/FLAC/WAV conversion engine, automatic matching,
@@ -8,9 +8,11 @@ per-track metadata and artwork, ZIP playlists and signed update channels remain.
 Spotify supplies metadata only; audio is retrieved from independently accessible
 recordings that users are authorized to save.
 
-- [macOS — Intel and Apple Silicon](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.9.0)
-- [Windows x64](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.9.0)
-- [Linux (Debian/Ubuntu) and ChromeOS](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.9.0)
+- [macOS — Intel and Apple Silicon](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.10.0)
+- [Windows x64](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.10.0)
+- [Linux (Debian/Ubuntu) and ChromeOS](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.10.0)
+
+**New in v0.10.0:** YUBSUB checks for updates every time it opens, and an outdated copy must update before it can be used. Offline copies still open.
 
 [Previous releases](https://github.com/godthefather1952/yubsub/releases) remain available for rollback.
 
@@ -19,7 +21,7 @@ recordings that users are authorized to save.
 The ChromeOS edition installs as a Debian Linux application on supported
 Chromebooks. It offers the shared local MP3/FLAC downloader, single/playlist
 conversion, metadata/artwork, browser-native clipboard and saving, and verified
-user-controlled updates. Builds use native amd64 and arm64 GitHub runners and
+required updates. Builds use native amd64 and arm64 GitHub runners and
 produce two .deb packages. ChromeOS Linux support is required; the PWA and
 Chrome extension versions are not part of this implementation.
 
@@ -40,7 +42,7 @@ workflow's build artifacts for testing rather than calling it a published app.
 
 ## YUBSUB desktop app — macOS
 
-**[Download the official YUBSUB.app](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.9.0)** — choose Intel or Apple Silicon, unzip, and move YUBSUB.app into Applications. It bundles Python, yt-dlp, Deno, FFmpeg/FFprobe and an app window, so the end user **does not install requirements.txt, Python or Homebrew**.
+**[Download the official YUBSUB.app](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.10.0)** — choose Intel or Apple Silicon, unzip, and move YUBSUB.app into Applications. It bundles Python, yt-dlp, Deno, FFmpeg/FFprobe and an app window, so the end user **does not install requirements.txt, Python or Homebrew**.
 
 **New in v0.4.3:** The macOS **Paste** button uses the native Mac clipboard instead of WebKit's restricted browser clipboard API. Copy a link, click Paste, and the URL appears in the input; normal browser visitors keep the existing clipboard method.
 

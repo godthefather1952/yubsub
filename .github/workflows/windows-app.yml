@@ -101,6 +101,12 @@ jobs:
             gh release create "soundcloud-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" *.exe *.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --draft --prerelease --latest=false --target "$TARGET" --title "YUBSUB SoundCloud TEST - Windows $GITHUB_RUN_ID" --notes "Unpublished test only. Do not publish."
           fi
 
+      - name: Update an outdated copy for real
+        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./scripts/test_windows_update.ps1
+
       # Release-branch test builds go to one unpublished draft instead of using
       # Actions artifact storage. The draft must already exist.
       - name: Add test build to the unpublished draft release
@@ -113,6 +119,14 @@ jobs:
           tag="desktop-test-${GITHUB_REF_NAME#release/}"
           test "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = "true"
           gh release upload "$tag" release/*.exe release/*.zip --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Save update test screenshots to the unpublished draft
+        if: always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "desktop-test-${GITHUB_REF_NAME#release/}" update-test/*.png --repo "$GITHUB_REPOSITORY" --clobber || true
 
       # Release files travel through the Actions cache, not artifact storage.
       - name: Pass release files to the release job

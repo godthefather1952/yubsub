@@ -134,8 +134,9 @@ PY
   esac
   /usr/libexec/PlistBuddy -c "Add :SUPublicEDKey string $SPARKLE_PUBLIC_ED_KEY" "$PLIST"
   /usr/libexec/PlistBuddy -c "Add :SUFeedURL string https://github.com/godthefather1952/yubsub/releases/latest/download/$FEED" "$PLIST"
-  /usr/libexec/PlistBuddy -c "Add :SUEnableAutomaticChecks bool true" "$PLIST"
-  /usr/libexec/PlistBuddy -c "Add :SUScheduledCheckInterval integer 86400" "$PLIST"
+  # YUBSUB asks Sparkle itself each time it opens (sparkle_updater.py), so
+  # Sparkle's own daily timer stays off.
+  /usr/libexec/PlistBuddy -c "Add :SUEnableAutomaticChecks bool false" "$PLIST"
   /usr/libexec/PlistBuddy -c "Add :SUAutomaticallyUpdate bool false" "$PLIST"
   /usr/libexec/PlistBuddy -c "Add :SUAllowsAutomaticUpdates bool false" "$PLIST"
   /usr/libexec/PlistBuddy -c "Add :SUVerifyUpdateBeforeExtraction bool true" "$PLIST"

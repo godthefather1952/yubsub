@@ -1,11 +1,12 @@
-# YUBSUB Desktop v0.9.0 — Play while you wait
+# YUBSUB Desktop v0.10.0 — Always up to date
 
 ## New
-- Pong and Snake while your songs or playlists download. Click anywhere outside
-  the Conversion Studio, then press left or right for Pong, or up or down for
-  Snake. The background dots connect to form the court.
-- The track count stays visible under the game, and the current game can be
-  finished after the download is ready. Press Esc to close it.
+- YUBSUB checks for a new version every time it opens. If yours is out of date,
+  it tells you and updates before you continue.
+- Windows downloads, installs and reopens by itself. On a Mac, choose Install
+  Update. On Linux and ChromeOS, open the downloaded file and choose Install.
+- A running conversion is never interrupted, and YUBSUB still opens if you are
+  offline.
 
 ## Important
 - Spotify links identify songs; the audio comes from matching YouTube recordings,
@@ -14,9 +15,11 @@
 - Download only audio you own or are permitted to save.
 - Converting audio to FLAC cannot recover lost fidelity. WAV artwork display
   depends on the player.
-- Updates remain signed and require the user's approval.
+- Updates are signed and verified before they install. From this version on,
+  new releases are required.
 
 ## Rollback
-- [macOS v0.8.0](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.8.0)
-- [Windows v0.8.0](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.8.0)
-- [Linux and ChromeOS v0.8.0](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.8.0)
+v0.10.0 and later always update to the newest release. v0.9.0 does not:
+- [macOS v0.9.0](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.9.0)
+- [Windows v0.9.0](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.9.0)
+- [Linux and ChromeOS v0.9.0](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.9.0)

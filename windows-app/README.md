@@ -19,7 +19,7 @@ versions. A platform-specific launcher handles native desktop controls.
   match. The original YouTube thumbnail may be used as a fallback.
 - Bundled Python/yt-dlp/Deno/FFmpeg/FFprobe, so no user-side Python or
   developer toolchain is required.
-- User-confirmed Windows updates using signed Ed25519 manifests and verified
+- Required Windows updates, checked on every open, using signed Ed25519 manifests and verified
   installer SHA-256 hashes. The updater will only operate when the owner
   configured the same Ed25519 key already used for the Mac Sparkle releases.
 
@@ -54,12 +54,13 @@ discovers `windows-v*` releases from GitHub rather than relying on
 
 ## Future updates
 
-Increment `windows-app/VERSION` with each new Windows release. A Windows app
-with a configured trusted public key can use **Check for Updates**. The app
-verifies the signed manifest and the installer payload hash, presents
-**Update Now / Later**, then launches the verified Inno Setup installer.
-Updates are never silently installed. An unsigned PR build can still run
-downloads, but cannot safely self-update.
+From v0.10.0 the app checks for a newer signed `windows-vX.Y.Z` release every
+time it opens. An outdated copy shows an "out of date" screen, downloads and
+verifies the installer, runs it silently (`/SILENT /RELAUNCH=1`) and reopens.
+A portable copy cannot be replaced in place, so Setup installs YUBSUB on the PC
+and opens that copy.
+If the check cannot finish, YUBSUB opens normally. An unsigned PR build can
+still run downloads, but cannot safely self-update.
 
 **Windows code signing is separate from Ed25519 update manifest signing.**
 Until an Authenticode certificate and a reputation history are configured,

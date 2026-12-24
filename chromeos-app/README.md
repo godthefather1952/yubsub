@@ -48,10 +48,10 @@ the ChromeOS Files application.
 - Progress, cancellation, skipped-track reporting and temporary files
 - Optional artist/title/album/year and embedded album-art tagging
 - Local conversion without reliance on public Render service
-- Daily automatic Linux update checks with signed .deb downloads offered for explicit user approval
+- Update check on every open; an outdated copy downloads the signed .deb and stays locked until it is installed
 
 The existing owner Ed25519 public key authenticates signed chromeos-v*
-release manifests. The Linux updater checks for signed updates when the browser opens (at most daily) and verifies the full downloaded .deb
+release manifests. The Linux updater checks for signed updates every time YUBSUB opens and verifies the full downloaded .deb
 against its signed size and SHA256 before Chrome is allowed to download it.
 An updater without an owner public key is disabled, including unsigned
 development builds. The user installs a verified package explicitly via

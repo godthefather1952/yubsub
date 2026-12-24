@@ -75,6 +75,8 @@ def sign_archives(directory, version, key, tag=None):
         ET.SubElement(item, "title").text = f"YUBSUB Desktop {version}"
         ET.SubElement(item, f"{{{SPARKLE}}}version").text = build
         ET.SubElement(item, f"{{{SPARKLE}}}shortVersionString").text = version
+        # Required update: Sparkle hides its Skip and Later buttons.
+        ET.SubElement(item, f"{{{SPARKLE}}}criticalUpdate")
         ET.SubElement(item, "enclosure", {
             "url": f"https://github.com/{REPO}/releases/download/{tag}/{filename}",
             "length": str(len(payload)),

@@ -50,6 +50,11 @@ def smoke_test():
         objc.loadBundle("Sparkle", {}, bundle_path=str(framework))
         assert objc.lookUpClass("SPUStandardUpdaterController")
         assert bundle.objectForInfoDictionaryKey_("SUVerifyUpdateBeforeExtraction")
+        import sparkle_updater
+        delegate = sparkle_updater._make_delegate()
+        for selector in (b"updater:didFindValidUpdate:", b"updaterDidNotFindUpdate:error:",
+                         b"updater:didAbortWithError:"):
+            assert delegate.respondsToSelector_(selector), selector
     client = backend.app.test_client()
     page = client.get("/")
     status = client.get("/api/health")
@@ -61,7 +66,7 @@ def smoke_test():
     assert page.data == bundled_ui, "macOS Flask page differs from bundled UI"
     for marker in (b'id="format-pill-group"', b'class="format-selection-pill"',
                    b'id="bitrate-slider"', b'data-bitrate="320"',
-                   b'v0.9.0'):
+                   b'v0.10.0'):
         assert marker in bundled_ui, f"macOS UI missing {marker!r}"
     assert b'id="bitrate-value"' not in bundled_ui
     assert status.status_code == 200 and status.json["ok"] is True
@@ -165,15 +170,17 @@ class DesktopUpdatesAPI:
         import sparkle_updater
         return sparkle_updater.updater_available()
 
-    def check(self):
+    def check_for_update(self):
         import sparkle_updater
-        if not sparkle_updater.updater_available():
-            return {"ok": False, "error": "Signed updates are not configured."}
+        return sparkle_updater.check_for_update()
+
+    def start_update(self):
+        import sparkle_updater
         with __import__("app").LOCK:
             backend = __import__("app")
             if any(j["status"] not in backend.FINAL for j in backend.JOBS.values()):
                 return {"ok": False, "error": "Finish or cancel your conversion before updating."}
-        return {"ok": sparkle_updater.check_for_updates()}
+        return sparkle_updater.start_update()
 
 
 def launch():
