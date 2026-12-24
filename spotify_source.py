@@ -357,6 +357,8 @@ def run_spotify_job(job, provider_factory=None):
         total_size = 0
         for index, track in enumerate(entries, 1):
             backend.check_cancel(job)
+            if backend.free_songs_used_up(job, len(ready)):
+                break
             name = backend.safe_name(track["title"], "Track " + str(index))
             label = name if job["mode"] == "single" else f"{index:03d} - {name}"
             backend.update(job, done=index - 1, current=name, track_percent=0)
@@ -470,6 +472,7 @@ def run_spotify_job(job, provider_factory=None):
             raise RuntimeError("Song failed." if job["mode"] == "single"
                                else "No songs could be downloaded.")
         if job["mode"] == "single":
+            backend.trial.count(len(ready))
             backend.update(job, status="complete", archive=str(ready[0]),
                            current="", finished=time.time(), track_percent=100)
             return
@@ -494,6 +497,7 @@ def run_spotify_job(job, provider_factory=None):
                     item["title"] + ": " + item["reason"] for item in missing) + "\n")
         for path in ready:
             path.unlink(missing_ok=True)
+        backend.trial.count(len(ready))
         backend.update(job, status="complete", archive=str(archive),
                        current="", finished=time.time(), track_percent=100)
     except InterruptedError:

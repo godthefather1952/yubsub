@@ -166,6 +166,7 @@ def smoke_test():
     assert b'id="bitrate-value"' not in bundled_ui
     assert client.get("/static/config.js").status_code == 200
     assert client.get("/api/health").json["ok"] is True
+    backend.trial.self_test()
     info = client.get("/api/chromeos/version")
     assert info.status_code == 200 and info.json["platform"] == "chromeos-linux"
     print(json.dumps({"ok": True, "platform": platform.machine(),

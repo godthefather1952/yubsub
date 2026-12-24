@@ -36,7 +36,7 @@ echo "Building YUBSUB.app v$APP_VERSION (build $APP_BUILD) for $ARCH"
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip install --upgrade --pre 'yt-dlp[default]'
-python -m pip install 'pyinstaller>=6.16,<7' 'pywebview>=5.4,<7' 'Pillow>=11,<13'
+python -m pip install 'pyinstaller>=6.16,<7' 'pywebview>=5.4,<7' 'Pillow>=11,<13' 'cryptography>=44,<49'
 
 # Fetch and validate an official pinned Deno runtime binary.
 DENO_VERSION="2.9.7"
@@ -77,6 +77,7 @@ python -m PyInstaller --clean --noconfirm \
   --osx-bundle-identifier com.twowav.yubsub \
   --icon build/YUBSUB.icns \
   --add-data 'static:static' \
+  --add-data 'trial.json:.' \
   --add-data 'build/licenses:licenses' \
   --add-binary 'build/bin/deno:bin' \
   --add-binary 'build/bin/ffmpeg:bin' \

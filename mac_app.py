@@ -71,6 +71,7 @@ def smoke_test():
     assert b'id="bitrate-value"' not in bundled_ui
     assert status.status_code == 200 and status.json["ok"] is True
     assert client.get("/static/config.js").status_code == 200, "missing local static assets"
+    backend.trial.self_test()
     print(json.dumps({"ok": True, "health": status.json, "tools": tools}, indent=2))
 
 

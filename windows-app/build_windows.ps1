@@ -82,6 +82,7 @@ $installerArgs = @(
   "--clean", "--noconfirm", "--name", "YUBSUB", "--windowed", "--onedir",
   "--icon", "build/YUBSUB.ico",
   "--add-data", "static;static",
+  "--add-data", "trial.json;.",
   "--add-data", "windows-app/VERSION;windows-app",
   "--add-data", "build/update-public-key.txt;.",
   "--add-data", "build/licenses;licenses",

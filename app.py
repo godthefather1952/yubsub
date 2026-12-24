@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import trial
 import yt_dlp
 from flask import Flask, jsonify, request, send_file
 from music_metadata import tag_audio
@@ -188,6 +189,11 @@ def check_cancel(job):
         raise InterruptedError("cancelled")
 
 
+def free_songs_used_up(job, converted):
+    """True once this job has made every song the trial still allows."""
+    return job.get("free_limit") is not None and converted >= job["free_limit"]
+
+
 def run_job(job):
     folder = Path(job["directory"])
     soundcloud = job.get("source") == "soundcloud"
@@ -237,6 +243,8 @@ def run_job(job):
         consecutive_player_errors = 0
         for index, item in enumerate(entries, 1):
             check_cancel(job)
+            if free_songs_used_up(job, len(ready)):
+                break
             track = safe_name(item.get("title"), "Track " + str(index))
             label = track if mode == "single" else "{:03d} - {}".format(index, track)
             update(job, done=index - 1, current=track, track_percent=0)
@@ -333,6 +341,7 @@ def run_job(job):
             raise RuntimeError("No tracks could be converted. " + first)
         if mode == "single":
             # Direct audio file: one downloadable MP3 or FLAC, no ZIP or numbering.
+            trial.count(len(ready))
             update(job, status="complete", archive=str(ready[0]), finished=time.time(),
                    current="", track_percent=100)
             return
@@ -346,6 +355,7 @@ def run_job(job):
                 bundle.writestr("skipped-tracks.txt", "\n".join(job["failed"]) + "\n")
         for file in ready:
             file.unlink(missing_ok=True)
+        trial.count(len(ready))
         update(job, status="complete", archive=str(zip_path), finished=time.time(),
                current="", track_percent=100)
     except InterruptedError:
@@ -431,6 +441,22 @@ def spotify_preview():
         return jsonify(error="Spotify provider could not load this link."), 502
 
 
+@app.get("/api/trial")
+def trial_status():
+    return jsonify(trial.status())
+
+
+@app.post("/api/trial/unlock")
+def trial_unlock():
+    if not trial.active():
+        return jsonify(error="This copy of YUBSUB has no trial to unlock."), 404
+    data = request.get_json(silent=True)
+    problem = trial.unlock(data.get("key", "") if isinstance(data, dict) else "")
+    if problem:
+        return jsonify(error=problem), 400
+    return jsonify(trial.status())
+
+
 @app.post("/api/jobs")
 def start():
     data = request.get_json(silent=True)
@@ -487,6 +513,9 @@ def start():
     quality = str(data.get("quality", "192"))
     if audio_format == "mp3" and quality not in {"128", "192", "256", "320"}:
         return jsonify(error="Invalid MP3 bitrate."), 400
+    free_limit = trial.songs_left()
+    if free_limit == 0:
+        return jsonify(error="You've used your free songs. Unlock YUBSUB to keep converting."), 402
     with LOCK:
         if sum(j["status"] not in FINAL for j in JOBS.values()) >= MAX_ACTIVE:
             return jsonify(error="Converter is busy. Try again shortly."), 429
@@ -496,7 +525,7 @@ def start():
                    metadata=data.get("metadata", True), tagged=[], artwork=[], directory=tempfile.mkdtemp(prefix="yubsub_"),
                    stop=threading.Event(), status="queued", title="", current="",
                    total=0, done=0, succeeded=0, track_percent=0, failed=[],
-                   error=None, archive=None, finished=None)
+                   free_limit=free_limit, error=None, archive=None, finished=None)
         JOBS[jid] = job
     worker = run_spotify_job if source == "spotify" else run_job
     threading.Thread(target=worker, args=(job,), daemon=True).start()
@@ -514,6 +543,7 @@ def status(jid):
         fields = ("id", "mode", "status", "title", "current", "total", "done", "succeeded",
                   "track_percent", "failed", "error")
         response = {key: job[key] for key in fields}
+        response["free_limit"] = job.get("free_limit")
         response["format"] = job.get("format", "mp3")
         response["source"] = job.get("source", "youtube")
         tagged = job.get("tagged", [])
