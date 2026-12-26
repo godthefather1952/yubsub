@@ -75,7 +75,7 @@ def test_a_genuine_key_unlocks_for_good(shop):
     response = shop.client.post("/api/trial/unlock", json={"key": wrapped})
     assert response.status_code == 200 and response.json["unlocked"] is True
     assert trial.songs_left() is None
-    shop.values["revoked_keys"] = [trial.key_id(key)]
+    shop.values["revoked_keys"] = [trial.read_key(key)[0]]
     assert trial.songs_left() == 0
 
 
@@ -89,8 +89,8 @@ def test_other_text_is_refused(shop, bad):
 def test_changed_or_foreign_keys_are_refused(shop):
     key = make_unlock_keys.make_key(shop.signer)
     changed = key[:12] + ("A" if key[12] != "A" else "B") + key[13:]
-    assert trial.key_id(changed) is None
-    assert trial.key_id(make_unlock_keys.make_key(Ed25519PrivateKey.generate())) is None
+    assert trial.read_key(changed) is None
+    assert trial.read_key(make_unlock_keys.make_key(Ed25519PrivateKey.generate())) is None
 
 
 def test_updating_from_an_older_version_starts_the_same_trial(shop):
@@ -173,27 +173,81 @@ def test_spotify_playlists_have_the_same_limit(shop, monkeypatch):
     shutil.rmtree(job["directory"])
 
 
-def test_key_maker_creates_and_revokes(monkeypatch, tmp_path):
+@pytest.fixture
+def folder(monkeypatch, tmp_path):
+    """The owner's key folder, before the first run."""
     settings = tmp_path / "trial.json"
-    settings.write_text((ROOT / "trial.json").read_text())
-    values = json.loads(settings.read_text())
-    values["unlock_public_key"] = ""
+    values = json.loads((ROOT / "trial.json").read_text())
+    values.update(unlock_public_key="", revoked_keys=[])
     settings.write_text(json.dumps(values))
-    folder = tmp_path / "keys"
     monkeypatch.setattr(make_unlock_keys, "SETTINGS", settings)
-    monkeypatch.setattr(make_unlock_keys, "FOLDER", folder)
+    monkeypatch.setattr(make_unlock_keys, "FOLDER", tmp_path / "keys")
     monkeypatch.setattr(trial, "settings", lambda: json.loads(settings.read_text()))
+    return tmp_path / "keys"
+
+
+def test_key_maker_creates_and_revokes(folder):
     make_unlock_keys.main(["create", "3"])
     keys = next(folder.glob("keys-*.txt")).read_text().split()
-    assert len({trial.key_id(key) for key in keys} - {None}) == 3
+    assert len({trial.read_key(key) for key in keys} - {None}) == 3
     if os.name == "posix":
         assert (folder / "private-key.txt").stat().st_mode & 0o077 == 0
     make_unlock_keys.main(["revoke", keys[0]])
-    assert [trial._key_works(key) for key in keys] == [False, True, True]
+    assert [bool(trial.working_key(key)) for key in keys] == [False, True, True]
     # Losing the private key must never silently replace it.
     (folder / "private-key.txt").unlink()
     with pytest.raises(SystemExit):
         make_unlock_keys.main(["create", "1"])
+
+
+def test_customer_list_gives_each_person_their_own_key(folder, tmp_path, capsys):
+    make_unlock_keys.main(["add", " Sam@Example.com ", "paid"])
+    make_unlock_keys.main(["add", "kim@example.com", "free"])
+    sam, kim = make_unlock_keys.read_customers()
+    assert (sam["email"], sam["type"], kim["type"]) == ("sam@example.com", "paid", "free")
+    assert trial.working_key(sam["key"])[1] == "sam@example.com"
+    assert kim["key"] in capsys.readouterr().out
+    # A bulk import keeps existing keys, and one bad line changes nothing.
+    people = tmp_path / "people.csv"
+    people.write_text("email,type\nsam@example.com,free\nnew+1@example.co.uk,paid\n")
+    make_unlock_keys.main(["import", str(people)])
+    listed = make_unlock_keys.read_customers()
+    assert [p["email"] for p in listed] == ["sam@example.com", "kim@example.com", "new+1@example.co.uk"]
+    assert (listed[0]["key"], listed[0]["type"]) == (sam["key"], "free")
+    for bad in ("ok@example.com,paid\nnot-an-email,paid\n", "ok@example.com,gift\n",
+                "=cmd()@example.com,paid\n", "ok@example.com\n", ""):
+        people.write_text(bad)
+        with pytest.raises(SystemExit):
+            make_unlock_keys.main(["import", str(people)])
+        assert make_unlock_keys.read_customers() == listed
+    make_unlock_keys.main(["cancel", "sam@example.com"])
+    assert trial.working_key(sam["key"]) is None and trial.working_key(kim["key"])
+    make_unlock_keys.main(["add", "sam@example.com", "paid"])
+    assert trial.working_key(make_unlock_keys.read_customers()[-1]["key"])[1] == "sam@example.com"
+    if os.name == "posix":
+        assert (folder / "customers.csv").stat().st_mode & 0o077 == 0
+
+
+def test_app_shows_whose_key_it_is_and_the_email_cannot_be_swapped(shop):
+    assert trial.status()["email"] == ""
+    key = make_unlock_keys.make_key(shop.signer, "sam@example.com")
+    response = shop.client.post("/api/trial/unlock", json={"key": key})
+    assert (response.json["unlocked"], response.json["email"]) == (True, "sam@example.com")
+    raw = base64.b32decode(key.split("-", 1)[1] + "=" * (-len(key.split("-", 1)[1]) % 8))
+    forged = base64.b32encode(raw.replace(b"sam@", b"kim@")).decode().rstrip("=")
+    assert trial.read_key("YUBSUB-" + forged) is None
+
+
+def test_the_test_setup_can_never_be_released(shop, monkeypatch):
+    shop.values["test_setup"] = True
+    monkeypatch.setenv("GITHUB_REF", "refs/pull/40/merge")
+    trial.self_test()
+    for ref in ("refs/heads/main", "refs/heads/release/v0.11.0"):
+        monkeypatch.setenv("GITHUB_REF", ref)
+        with pytest.raises(AssertionError):
+            trial.self_test()
+    shop.values["test_setup"] = False
+    trial.self_test()
 
 
 def test_every_build_bundles_the_settings():

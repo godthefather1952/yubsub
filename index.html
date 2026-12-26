@@ -215,7 +215,7 @@
     <p id="unlock-text"></p>
     <a id="unlock-buy" target="_blank" rel="noopener noreferrer"></a>
     <form id="unlock-form">
-      <label for="unlock-key">Already bought it? Paste your key</label>
+      <label for="unlock-key">Have a key? Paste it here</label>
       <input id="unlock-key" type="text" required spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="YUBSUB-…">
       <p class="unlock-error" id="unlock-error" role="alert" hidden></p>
       <div class="unlock-actions"><button type="button" id="unlock-close">Not now</button><button type="submit" id="unlock-submit">Unlock</button></div>
@@ -319,6 +319,7 @@
           </div>
           <div class="error" id="error" role="alert" hidden></div>
           <div class="footnote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg> NO ACCOUNT REQUIRED · TEMPORARY FILES AUTO-DELETE</div>
+          <div class="footnote" id="unlocked-for" hidden></div>
         </div>
       </section>
     </main>
@@ -433,6 +434,8 @@
       function showTrial(info){
         trial=info.active&&!info.unlocked?info:null;
         el("trial").hidden=!trial;
+        el("unlocked-for").hidden=!info.email;
+        el("unlocked-for").textContent=info.email?"Unlocked for "+info.email:"";
         if(!trial){el("trial-cut").hidden=true;el("unlock").close();return;}
         el("trial-left").textContent=trial.left?trial.left+" of "+trial.free+" free songs left":"You've used your "+trial.free+" free songs";
         el("trial-unlock").textContent="UNLOCK · "+trial.price;

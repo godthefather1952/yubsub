@@ -49,28 +49,33 @@ def active():
                 and buy.scheme == "https" and buy.hostname)
 
 
-def key_id(text):
-    """The ID inside a genuine unlock key, or None. Ignores spaces and case."""
+def read_key(text):
+    """(ID, email) from a genuine unlock key, or None. Ignores spaces and case.
+
+    A key holds 8 random bytes, the customer's email if it was made for one
+    person, and the owner's signature over both.
+    """
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     compact = re.sub(r"[\s-]+", "", str(text)).upper()
-    if not compact.startswith(PREFIX) or len(compact) > 200:
+    if not compact.startswith(PREFIX) or len(compact) > 600:
         return None
     body = compact[len(PREFIX):]
     try:
         raw = base64.b32decode(body + "=" * (-len(body) % 8))
-        if len(raw) != ID_BYTES + SIGNATURE_BYTES:
+        if len(raw) < ID_BYTES + SIGNATURE_BYTES:
             return None
-        identity, signature = raw[:ID_BYTES], raw[ID_BYTES:]
-        Ed25519PublicKey.from_public_bytes(_public_key()).verify(signature, CONTEXT + identity)
+        signed, signature = raw[:-SIGNATURE_BYTES], raw[-SIGNATURE_BYTES:]
+        Ed25519PublicKey.from_public_bytes(_public_key()).verify(signature, CONTEXT + signed)
+        return signed[:ID_BYTES].hex(), signed[ID_BYTES:].decode("ascii")
     except (ValueError, InvalidSignature):
         return None
-    return identity.hex()
 
 
-def _key_works(text):
-    identity = key_id(text) if text else None
-    return bool(identity) and identity not in settings()["revoked_keys"]
+def working_key(text):
+    """Like read_key, but a cancelled key counts as no key."""
+    found = read_key(text) if text else None
+    return found if found and found[0] not in settings()["revoked_keys"] else None
 
 
 def state_path():
@@ -113,7 +118,8 @@ def status():
     with LOCK:
         state = _load()
     free = settings()["free_songs"]
-    return {"active": True, "unlocked": _key_works(state["key"]),
+    key = working_key(state["key"])
+    return {"active": True, "unlocked": bool(key), "email": key[1] if key else "",
             "free": free, "left": max(0, free - state["used"]),
             "price": settings()["price"], "buy_url": settings()["buy_url"]}
 
@@ -136,8 +142,8 @@ def count(songs):
 
 def unlock(text):
     """Save a key. Returns an error message, or None when it worked."""
-    if not _key_works(text):
-        return "That key didn't work. Copy the whole key from your receipt and try again."
+    if not working_key(text):
+        return "That key didn't work. Copy the whole key you were sent and try again."
     with LOCK:
         state = _load()
         state["key"] = str(text).strip()
@@ -149,5 +155,10 @@ def self_test():
     """Packaged-app check: settings are bundled and keys can be verified."""
     settings()
     if _public_key():
-        assert key_id(PREFIX + "A" * 116) is None
+        assert read_key(PREFIX + "A" * 116) is None
         assert active(), "Fill in buy_url in trial.json"
+        # GitHub sets GITHUB_REF. A test key or test link must never be released.
+        releasing = os.environ.get("GITHUB_REF", "").startswith(
+            ("refs/heads/main", "refs/heads/release/"))
+        assert not (releasing and settings().get("test_setup")), \
+            "trial.json still has the test key and test payment link"

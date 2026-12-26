@@ -7,3 +7,6 @@ cookies.txt
 .env
 .env.*
 tests
+YUBSUB unlock keys
+customers.csv
+private-key.txt

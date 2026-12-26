@@ -7,3 +7,7 @@ __pycache__/
 cookies.txt
 *.zip
 *.mp3
+# Customer list and private key, in case the folder is ever copied here.
+YUBSUB unlock keys/
+customers.csv
+private-key.txt
