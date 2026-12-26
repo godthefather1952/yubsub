@@ -240,7 +240,7 @@ def test_an_unclear_answer_never_ends_a_subscription(shop, gumroad, monkeypatch,
 
 def test_buying_while_offline_says_so_and_nonsense_is_never_sent(shop, gumroad):
     gumroad.online = False
-    assert "couldn't reach Gumroad" in trial.unlock(gumroad.KEY)
+    assert "Check your internet" in trial.unlock(gumroad.KEY)
     gumroad.online, gumroad.asked = True, 0
     assert "didn't work" in trial.unlock("my key is & hello") and gumroad.asked == 0
     assert "didn't work" in trial.unlock("AAAA1111-BBBB2222") and gumroad.asked == 1
@@ -266,7 +266,7 @@ def test_the_request_gumroad_receives(shop, monkeypatch):
 
 
 def test_pretend_subscriptions_exist_only_in_test_copies(shop):
-    assert "couldn't reach Gumroad" in trial.unlock("TEST-MONTHLY")
+    assert "Check your internet" in trial.unlock("TEST-MONTHLY")
     shop.values.update(test_setup=True, gumroad_product_id="")
     assert trial.unlock("TEST-ENDED") == "Your subscription has ended."
     assert "didn't work" in trial.unlock("TEST-OTHER")

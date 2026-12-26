@@ -321,7 +321,7 @@ def count(songs):
 def unlock(text):
     """Save a key. Returns an error message, or None when it worked."""
     text = str(text).strip()
-    wrong = "That key didn't work. Copy the whole key you were sent and try again."
+    wrong = "That key didn't work. Check it and try again."
     if re.sub(r"[\s-]+", "", text).upper().startswith(PREFIX):
         key = read_key(text)
         problem = key_problem(key) if key else wrong
@@ -335,7 +335,7 @@ def unlock(text):
             sub = check_subscription(text)
         except (OSError, ValueError, TypeError, OverflowError) as error:
             log.warning("Could not check a new subscription: %s", type(error).__name__)
-            return "YUBSUB couldn't reach Gumroad to check that key. Check your internet and try again."
+            return "Check your internet and try again."
         problem = subscription_problem(sub) if sub else wrong
         change = {"key": "", "sub": sub}
     if problem:
