@@ -1,7 +1,10 @@
 {
   "free_songs": 25,
   "price": "$9.99",
-  "buy_url": "",
-  "unlock_public_key": "",
-  "revoked_keys": []
+  "buy_url": "https://example.com/",
+  "unlock_public_key": "5XxEaRwrHlbvHYvwlf1Tf1GDCJakLMkrU5vlmy7ABl8=",
+  "revoked_keys": [
+    "08b9dbd424782321"
+  ],
+  "test_setup": true
 }
