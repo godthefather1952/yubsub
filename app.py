@@ -446,6 +446,12 @@ def trial_status():
     return jsonify(trial.status())
 
 
+@app.post("/api/trial/refresh")
+def trial_refresh():
+    trial.refresh()
+    return jsonify(trial.status())
+
+
 @app.post("/api/trial/unlock")
 def trial_unlock():
     if not trial.active():
@@ -513,9 +519,10 @@ def start():
     quality = str(data.get("quality", "192"))
     if audio_format == "mp3" and quality not in {"128", "192", "256", "320"}:
         return jsonify(error="Invalid MP3 bitrate."), 400
-    free_limit = trial.songs_left()
+    free_limit = trial.songs_left(ask=True)
     if free_limit == 0:
-        return jsonify(error="You've used your free songs. Unlock YUBSUB to keep converting."), 402
+        return jsonify(error=trial.status().get("notice") or
+                       "You've used your free songs. Subscribe to keep converting."), 402
     with LOCK:
         if sum(j["status"] not in FINAL for j in JOBS.values()) >= MAX_ACTIVE:
             return jsonify(error="Converter is busy. Try again shortly."), 429

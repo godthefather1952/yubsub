@@ -166,7 +166,7 @@
     #gate-action{width:100%;margin-top:22px;padding:15px;border:0;border-radius:11px;background:var(--yellow);color:#171717;font-size:14px;font-weight:900}
     #gate-action:focus-visible{outline:2px solid white;outline-offset:3px}
     .update-required{overflow:hidden}
-    /* Free songs, then a one-time unlock (trial.py). */
+    /* Free songs, then a subscription (trial.py). */
     .trial{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 22px;padding:11px 11px 11px 15px;border:1px solid #4e4c3c;border-radius:13px;background:#1b1b16;font-size:13px;font-weight:750;line-height:1.35}
     #trial-unlock{flex:none;padding:10px 13px;border:0;border-radius:9px;background:var(--yellow);color:#171717;font-size:12px;font-weight:900;white-space:nowrap}
     .trial-cut{margin:10px 0 0;color:var(--yellow);font-size:13px;line-height:1.45}
@@ -174,7 +174,12 @@
     #unlock::backdrop{background:#0b0c0ed9}
     #unlock h2{margin:0;font-size:25px;font-weight:950;letter-spacing:-.03em;line-height:1.15}
     #unlock p{margin:14px 0 0;color:#cfcec8;font-size:14px;line-height:1.6}
-    #unlock-buy{display:block;margin-top:22px;padding:15px;border-radius:11px;background:var(--yellow);color:#171717;font-size:14px;font-weight:900;text-align:center;text-decoration:none}
+    .plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}
+    .plans a{display:block;padding:15px 12px;border-radius:11px;background:var(--yellow);color:#171717;text-align:center;text-decoration:none}
+    .plans b{display:block;font-size:16px;font-weight:950}
+    .plans small{display:block;min-height:1.3em;margin-top:4px;font-size:12px;font-weight:700;line-height:1.3}
+    #unlock .fine{margin-top:11px;color:#a8a9a5;font-size:12px}
+    #unlocked-for a{color:var(--yellow)}
     #unlock-form label{display:block;margin-top:24px}
     #unlock-key{display:block;width:100%;margin-top:9px;padding:13px 12px;border:1px solid #505053;border-radius:11px;outline:0;background:#0b0d0f;color:var(--white);font-size:13px}
     #unlock-key:focus{border-color:var(--yellow)}
@@ -211,12 +216,13 @@
     </div>
   </div>
   <dialog id="unlock" aria-labelledby="unlock-title">
-    <h2 id="unlock-title">Unlock YUBSUB</h2>
+    <h2 id="unlock-title">Keep converting</h2>
     <p id="unlock-text"></p>
-    <a id="unlock-buy" target="_blank" rel="noopener noreferrer"></a>
+    <div class="plans" id="plans"></div>
+    <p class="fine">Renews automatically until you cancel. You can cancel at any time.</p>
     <form id="unlock-form">
       <label for="unlock-key">Have a key? Paste it here</label>
-      <input id="unlock-key" type="text" required spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="YUBSUB-…">
+      <input id="unlock-key" type="text" required spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Your key">
       <p class="unlock-error" id="unlock-error" role="alert" hidden></p>
       <div class="unlock-actions"><button type="button" id="unlock-close">Not now</button><button type="submit" id="unlock-submit">Unlock</button></div>
     </form>
@@ -429,30 +435,58 @@
         el("missing-artwork-title").textContent = list.childElementCount+" song(s) without verified cover art";
         el("missing-artwork").hidden = list.childElementCount===0;
       }
-      // Free songs, then a one-time unlock. The desktop app keeps the count.
+      // Free songs, then a subscription. The desktop app keeps the count.
       let trial=null;
       function showTrial(info){
         trial=info.active&&!info.unlocked?info:null;
         el("trial").hidden=!trial;
-        el("unlocked-for").hidden=!info.email;
-        el("unlocked-for").textContent=info.email?"Unlocked for "+info.email:"";
+        const line=el("unlocked-for");
+        line.replaceChildren();
+        if(info.unlocked){
+          const who=info.email?" for "+info.email:"";
+          line.append(info.kind==="subscription"
+            ?(info.ends?"Subscription"+who+" ends on "+info.ends+". ":"Subscribed"+who+". ")
+            :"Unlocked"+who+(info.ends?" until "+info.ends:""));
+          if(info.manage_url){
+            const link=document.createElement("a");
+            link.href=info.manage_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Manage subscription";
+            line.append(link);
+          }
+        }
+        line.hidden=!line.childNodes.length;
         if(!trial){el("trial-cut").hidden=true;el("unlock").close();return;}
-        el("trial-left").textContent=trial.left?trial.left+" of "+trial.free+" free songs left":"You've used your "+trial.free+" free songs";
-        el("trial-unlock").textContent="UNLOCK · "+trial.price;
-        el("unlock-text").textContent=(trial.left?"":"You've used your "+trial.free+" free songs. ")+"Pay "+trial.price+" once and convert as many songs as you like. No subscription.";
-        el("unlock-buy").textContent="BUY FOR "+trial.price;
-        el("unlock-buy").href=trial.buy_url;
+        const used="You've used your "+trial.free+" free songs";
+        el("trial-left").textContent=[trial.notice,trial.left?trial.left+" of "+trial.free+" free songs left":trial.notice?"":used].filter(Boolean).join(" ");
+        el("trial-unlock").textContent=trial.reconnect?"CHECK AGAIN":"SUBSCRIBE";
+        el("unlock-text").textContent=(trial.notice?trial.notice+" ":trial.left?"":used+". ")+"Subscribe to convert as many songs as you like.";
+        el("plans").replaceChildren(...trial.plans.map(plan=>{
+          const link=document.createElement("a"),price=document.createElement("b"),note=document.createElement("small");
+          link.href=plan.url;link.target="_blank";link.rel="noopener noreferrer";
+          price.textContent=plan.price+" a "+plan.per;note.textContent=plan.note;
+          link.append(price,note);return link;
+        }));
       }
-      const loadTrial=()=>api("/api/trial").then(showTrial).catch(()=>{});
+      const loadTrial=async()=>{
+        try{
+          const info=await api("/api/trial");
+          showTrial(info);
+          if(info.check_due)showTrial(await api("/api/trial/refresh",{method:"POST"}));
+        }catch{}
+      };
       function openUnlock(){el("unlock-error").hidden=true;if(!el("unlock").open)el("unlock").showModal();}
       function trialCut(s){   // A playlist with more songs than the trial has left.
         const cut=s.free_limit!=null&&s.total>s.free_limit&&(s.status!=="complete"||s.succeeded>=s.free_limit&&s.done<s.total);
         el("trial-cut").hidden=!cut;
         if(cut)el("trial-cut").textContent=s.status==="complete"
-          ?"Your free songs ran out before the end of this playlist. Unlock YUBSUB to convert all "+s.total+"."
+          ?"Your free songs ran out before the end of this playlist. Subscribe to convert all "+s.total+"."
           :"This playlist has "+s.total+" songs. You have "+s.free_limit+" free "+(s.free_limit===1?"song":"songs")+" left, so YUBSUB will stop there.";
       }
-      el("trial-unlock").addEventListener("click",openUnlock);
+      el("trial-unlock").addEventListener("click",async()=>{
+        if(!trial.reconnect){openUnlock();return;}   // Already a subscriber: never ask them to pay again.
+        el("trial-unlock").disabled=true;
+        try{showTrial(await api("/api/trial/refresh",{method:"POST"}));}catch(e){error(e.message);}
+        finally{el("trial-unlock").disabled=false;}
+      });
       el("unlock-close").addEventListener("click",()=>el("unlock").close());
       el("unlock-form").addEventListener("submit",async event=>{
         event.preventDefault();
@@ -712,7 +746,7 @@
       el("form").addEventListener("submit",async event=>{
         event.preventDefault();if(busy||previewingSpotify)return;
         if(required){showGate("Starting the update.");installUpdate();return;}
-        if(trial&&!trial.left){openUnlock();return;}
+        if(trial&&!trial.left&&!trial.reconnect){openUnlock();return;}
         const link=el("url").value.trim();
         clearError();
         clearTimeout(pollTimer);jobId=null;retries=0;startUI();

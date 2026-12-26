@@ -1,13 +1,15 @@
-"""25 free songs, then a one-time unlock key checked offline."""
+"""25 free songs, then a Gumroad subscription or a personal key from the owner."""
 import base64
 import json
 import os
 import re
 import shutil
-import subprocess
+import ssl
 import sys
 import tempfile
 import threading
+import time
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -35,7 +37,12 @@ def shop(monkeypatch, tmp_path):
     """A packaged app with the trial switched on."""
     signer = Ed25519PrivateKey.generate()
     values = json.loads((ROOT / "trial.json").read_text())
-    values.update(buy_url="https://example.com/buy", unlock_public_key=public_text(signer))
+    values.update(unlock_public_key=public_text(signer), gumroad_product_id="product==",
+                  revoked_keys=[], test_setup=False)
+
+    def no_network(*_, **__):
+        raise OSError("tests never use the network")
+    monkeypatch.setattr(trial, "urlopen", no_network)
     monkeypatch.setattr(trial, "settings", lambda: values)
     monkeypatch.setattr(trial.sys, "frozen", True, raising=False)
     monkeypatch.setattr(trial, "state_path", lambda: tmp_path / "state" / "trial.json")
@@ -45,15 +52,17 @@ def shop(monkeypatch, tmp_path):
                            client=backend.app.test_client())
 
 
+def lifetime(shop, email="kim@example.com"):
+    return make_unlock_keys.make_key(shop.signer, email, None)
+
+
 def test_off_until_the_owner_finishes_setup_and_never_from_source(shop, monkeypatch):
     assert trial.status()["active"] is True
-    for name in ("buy_url", "unlock_public_key"):
-        kept, shop.values[name] = shop.values[name], ""
+    for name, empty in (("gumroad_product_id", ""), ("unlock_public_key", ""), ("plans", []),
+                        ("plans", [{"url": "http://example.com"}])):
+        kept, shop.values[name] = shop.values[name], empty
         assert trial.status() == {"active": False} and trial.songs_left() is None
         shop.values[name] = kept
-    shop.values["buy_url"] = "http://example.com/buy"
-    assert trial.active() is False
-    shop.values["buy_url"] = "https://example.com/buy"
     monkeypatch.setattr(trial.sys, "frozen", False)
     assert trial.active() is False
 
@@ -68,29 +77,199 @@ def test_count_survives_restarts_and_stops_new_jobs_at_zero(shop):
     assert backend.JOBS == {}
 
 
-def test_a_genuine_key_unlocks_for_good(shop):
+def test_a_genuine_key_unlocks_for_life(shop):
     trial.count(25)
-    key = make_unlock_keys.make_key(shop.signer)
+    key = lifetime(shop)
     wrapped = " " + key[:40].lower() + "\n" + key[40:] + " "   # As an email may show it.
     response = shop.client.post("/api/trial/unlock", json={"key": wrapped})
     assert response.status_code == 200 and response.json["unlocked"] is True
-    assert trial.songs_left() is None
-    shop.values["revoked_keys"] = [trial.read_key(key)[0]]
-    assert trial.songs_left() == 0
+    assert (response.json["email"], response.json["ends"]) == ("kim@example.com", "")
+    assert trial.songs_left(ask=True) is None        # And without any network.
+    shop.values["revoked_keys"] = [trial.read_key(key).id]
+    assert trial.songs_left() == 0 and trial.status()["notice"] == "This key was cancelled."
 
 
-@pytest.mark.parametrize("bad", ["", "YUBSUB-", "hello", None, 7, ["x"], "YUBSUB-" + "A" * 116,
+def test_a_key_with_an_end_date_works_through_that_day(shop, monkeypatch):
+    ends = date.today() + timedelta(days=30)
+    assert trial.unlock(make_unlock_keys.make_key(shop.signer, "sam@example.com", ends)) is None
+    trial.count(3)                                   # Not counted while unlocked.
+
+    class Later(date):
+        offset = 30
+
+        @classmethod
+        def today(cls):
+            return date.today() + timedelta(days=cls.offset)
+    monkeypatch.setattr(trial, "date", Later)
+    assert trial.status()["unlocked"] is True and str(ends.year) in trial.status()["ends"]
+    Later.offset = 31
+    now = trial.status()
+    assert (now["unlocked"], now["left"]) == (False, 25) and "ended on" in now["notice"]
+
+
+@pytest.mark.parametrize("bad", ["", "YUBSUB-", "hello", None, 7, ["x"], "YUBSUB-" + "A" * 136,
                                  "YUBSUB-" + "é" * 20])
 def test_other_text_is_refused(shop, bad):
     assert shop.client.post("/api/trial/unlock", json={"key": bad}).status_code == 400
     assert trial.status()["unlocked"] is False
 
 
-def test_changed_or_foreign_keys_are_refused(shop):
-    key = make_unlock_keys.make_key(shop.signer)
+def test_changed_foreign_or_unnamed_keys_are_refused(shop):
+    key = lifetime(shop)
     changed = key[:12] + ("A" if key[12] != "A" else "B") + key[13:]
     assert trial.read_key(changed) is None
-    assert trial.read_key(make_unlock_keys.make_key(Ed25519PrivateKey.generate())) is None
+    assert trial.read_key(make_unlock_keys.make_key(
+        Ed25519PrivateKey.generate(), "kim@example.com", None)) is None
+    assert trial.read_key(make_unlock_keys.make_key(shop.signer, "", None)) is None
+    # Neither the name nor the end date can be edited.
+    raw = base64.b32decode(key.split("-", 1)[1] + "=" * (-len(key.split("-", 1)[1]) % 8))
+    for forged in (raw.replace(b"kim@", b"sam@"), raw[:9] + b"\x01" + raw[10:]):
+        assert forged != raw
+        assert trial.read_key("YUBSUB-" + base64.b32encode(forged).decode().rstrip("=")) is None
+
+
+class Gumroad:
+    """Answers the way Gumroad's own code does (api/v2/licenses_controller.rb)."""
+    KEY = "ABCD1234-ABCD1234-ABCD1234-ABCD1234"
+
+    def __init__(self):
+        self.asked, self.online, self.known = 0, True, True
+        self.purchase = {"email": "buyer@example.com", "recurrence": "monthly",
+                         "subscription_id": "abc_123==", "refunded": False,
+                         "subscription_ended_at": None, "subscription_cancelled_at": None,
+                         "subscription_failed_at": None}
+
+    def __call__(self, text):
+        self.asked += 1
+        if not self.online:
+            raise OSError("no network")
+        if text != self.KEY or not self.known:
+            return 404, {"success": False, "message": "That license does not exist."}
+        return 200, {"success": True, "uses": 0, "purchase": self.purchase}
+
+
+@pytest.fixture
+def gumroad(shop, monkeypatch):
+    seller = Gumroad()
+    monkeypatch.setattr(trial, "_ask_gumroad", seller)
+    seller.clock = time.time()
+    monkeypatch.setattr(trial.time, "time", lambda: seller.clock)
+    trial.count(25)
+    return seller
+
+
+def stamp(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def test_a_subscription_unlocks_and_is_checked_once_a_day(shop, gumroad):
+    response = shop.client.post("/api/trial/unlock", json={"key": " " + gumroad.KEY + "\n"})
+    now = response.json
+    assert (now["unlocked"], now["kind"], now["email"], now["check_due"]) == (
+        True, "subscription", "buyer@example.com", False)
+    assert now["manage_url"] == "https://gumroad.com/subscriptions/abc_123==/manage"
+    gumroad.clock += trial.DAY + 1
+    assert shop.client.get("/api/trial").json["check_due"] is True
+    assert shop.client.post("/api/trial/refresh").json["check_due"] is False
+    assert gumroad.asked == 2
+
+
+def test_a_cancelled_subscription_lasts_until_the_paid_time_ends(shop, gumroad):
+    trial.unlock(gumroad.KEY)
+    ends = gumroad.clock + 10 * trial.DAY
+    gumroad.purchase["subscription_cancelled_at"] = stamp(ends)
+    trial.refresh()
+    assert trial.status()["unlocked"] is True and trial.status()["ends"]
+    gumroad.online = False                           # The date still counts offline.
+    gumroad.clock = ends - 5
+    trial.refresh()
+    gumroad.clock = ends + 1
+    assert trial.status()["notice"] == "Your subscription has ended."
+    assert trial.songs_left() == 0
+    # Subscribing again brings the same key back.
+    gumroad.online = True
+    gumroad.purchase["subscription_cancelled_at"] = None
+    assert trial.songs_left(ask=True) is None
+
+
+@pytest.mark.parametrize("change", [
+    {"subscription_failed_at": "2026-01-01T00:00:00Z"}, {"subscription_ended_at": "2026-01-01"},
+    {"refunded": True}, {"refunded": "true"}, {"chargebacked": True}])
+def test_failed_ended_and_refunded_subscriptions_stop(shop, gumroad, change):
+    trial.unlock(gumroad.KEY)
+    gumroad.purchase.update(change)
+    trial.refresh()
+    assert trial.songs_left() == 0
+    assert trial.unlock(gumroad.KEY) == "Your subscription has ended."
+
+
+def test_a_key_gumroad_no_longer_accepts_stops(shop, gumroad):
+    trial.unlock(gumroad.KEY)
+    gumroad.known = False
+    trial.refresh()
+    assert trial.status()["notice"] == "Your subscription has ended."
+
+
+def test_a_week_offline_is_fine_and_then_it_asks_to_reconnect(shop, gumroad):
+    trial.unlock(gumroad.KEY)
+    gumroad.online = False
+    gumroad.clock += 7 * trial.DAY
+    trial.refresh()
+    assert trial.status()["unlocked"] is True
+    gumroad.clock += 2 * trial.DAY
+    now = trial.status()
+    assert (now["unlocked"], now["reconnect"], now["notice"]) == (False, True, trial.RECONNECT)
+    response = shop.client.post("/api/jobs", json=PLAYLIST)
+    assert response.status_code == 402 and response.json["error"] == trial.RECONNECT
+    gumroad.clock -= 30 * trial.DAY                  # Setting the clock back does not help.
+    assert trial.status()["unlocked"] is False
+    gumroad.online = True
+    assert trial.songs_left(ask=True) is None
+
+
+@pytest.mark.parametrize("answer", [(500, {"success": False}), (429, {"success": False}), (404, []),
+                                    (200, {}), (200, {"success": True, "purchase": {
+                                        "subscription_ended_at": "soon"}})])
+def test_an_unclear_answer_never_ends_a_subscription(shop, gumroad, monkeypatch, answer):
+    trial.unlock(gumroad.KEY)
+    before = trial.status()
+    monkeypatch.setattr(trial, "_ask_gumroad", lambda _: answer)
+    trial.refresh()
+    assert trial.status() == before
+
+
+def test_buying_while_offline_says_so_and_nonsense_is_never_sent(shop, gumroad):
+    gumroad.online = False
+    assert "couldn't reach Gumroad" in trial.unlock(gumroad.KEY)
+    gumroad.online, gumroad.asked = True, 0
+    assert "didn't work" in trial.unlock("my key is & hello") and gumroad.asked == 0
+    assert "didn't work" in trial.unlock("AAAA1111-BBBB2222") and gumroad.asked == 1
+
+
+def test_the_request_gumroad_receives(shop, monkeypatch):
+    sent = []
+
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def read(self, _): return json.dumps({"success": True, "purchase": Gumroad().purchase}).encode()
+    monkeypatch.setattr(trial, "urlopen", lambda request, **options: sent.append((request, options)) or Response())
+    assert trial.unlock(Gumroad.KEY) is None
+    (request, options), = sent
+    assert (request.full_url, request.get_method()) == (trial.GUMROAD, "POST")
+    assert request.data == (b"product_id=product%3D%3D&license_key=" + Gumroad.KEY.encode()
+                            + b"&increment_uses_count=false")
+    assert options["context"].verify_mode == ssl.CERT_REQUIRED and options["timeout"] <= 10
+
+
+def test_pretend_subscriptions_exist_only_in_test_copies(shop):
+    assert "couldn't reach Gumroad" in trial.unlock("TEST-MONTHLY")
+    shop.values.update(test_setup=True, gumroad_product_id="")
+    assert trial.unlock("TEST-ENDED") == "Your subscription has ended."
+    assert "didn't work" in trial.unlock("TEST-OTHER")
+    assert trial.unlock("TEST-CANCELLED") is None and trial.status()["ends"]
+    assert trial.unlock("TEST-YEARLY") is None and trial.status()["plan"] == "yearly"
 
 
 def test_updating_from_an_older_version_starts_the_same_trial(shop):
@@ -146,7 +325,7 @@ def test_cancelled_jobs_are_free_and_unlocked_jobs_have_no_limit(shop, youtube):
     job["stop"].set()
     backend.run_job(job)
     assert job["status"] == "cancelled" and trial.songs_left() == 25
-    trial.unlock(make_unlock_keys.make_key(shop.signer))
+    trial.unlock(lifetime(shop))
     job = make_job(trial.songs_left())
     backend.run_job(job)
     assert job["succeeded"] == 9 and json.loads(shop.state.read_text())["used"] == 0
@@ -187,56 +366,49 @@ def folder(monkeypatch, tmp_path):
     return tmp_path / "keys"
 
 
-def test_key_maker_creates_and_revokes(folder):
-    make_unlock_keys.main(["create", "3"])
-    keys = next(folder.glob("keys-*.txt")).read_text().split()
-    assert len({trial.read_key(key) for key in keys} - {None}) == 3
-    if os.name == "posix":
-        assert (folder / "private-key.txt").stat().st_mode & 0o077 == 0
-    make_unlock_keys.main(["revoke", keys[0]])
-    assert [bool(trial.working_key(key)) for key in keys] == [False, True, True]
-    # Losing the private key must never silently replace it.
-    (folder / "private-key.txt").unlink()
-    with pytest.raises(SystemExit):
-        make_unlock_keys.main(["create", "1"])
-
-
-def test_customer_list_gives_each_person_their_own_key(folder, tmp_path, capsys):
-    make_unlock_keys.main(["add", " Sam@Example.com ", "paid"])
-    make_unlock_keys.main(["add", "kim@example.com", "free"])
-    sam, kim = make_unlock_keys.read_customers()
-    assert (sam["email"], sam["type"], kim["type"]) == ("sam@example.com", "paid", "free")
-    assert trial.working_key(sam["key"])[1] == "sam@example.com"
-    assert kim["key"] in capsys.readouterr().out
+def test_only_named_people_get_keys_and_each_length_is_chosen(folder, tmp_path, capsys):
+    for incomplete in (["create", "100"], ["add", "kim@example.com", "free"], ["add"],
+                       ["add", "kim@example.com", "free", "forever"],
+                       ["add", "kim@example.com", "free", "2020-01-01"],
+                       ["add", "kim@example.com", "free", ""]):
+        with pytest.raises(SystemExit):
+            make_unlock_keys.main(incomplete)
+    assert make_unlock_keys.read_customers() == []
+    make_unlock_keys.main(["add", " Kim@Example.com ", "free", "lifetime"])
+    make_unlock_keys.main(["add", "sam@example.com", "paid", "2098-12-31"])
+    kim, sam = make_unlock_keys.read_customers()
+    assert (kim["email"], kim["type"], kim["ends"]) == ("kim@example.com", "free", "lifetime")
+    assert trial.read_key(kim["key"])[1:] == ("kim@example.com", None)
+    assert trial.read_key(sam["key"])[1:] == ("sam@example.com", date(2098, 12, 31))
+    assert sam["key"] in capsys.readouterr().out
     # A bulk import keeps existing keys, and one bad line changes nothing.
     people = tmp_path / "people.csv"
-    people.write_text("email,type\nsam@example.com,free\nnew+1@example.co.uk,paid\n")
+    people.write_text("email,type,ends\nkim@example.com,free,lifetime\nnew+1@example.co.uk,free,2098-01-31\n")
     make_unlock_keys.main(["import", str(people)])
     listed = make_unlock_keys.read_customers()
-    assert [p["email"] for p in listed] == ["sam@example.com", "kim@example.com", "new+1@example.co.uk"]
-    assert (listed[0]["key"], listed[0]["type"]) == (sam["key"], "free")
-    for bad in ("ok@example.com,paid\nnot-an-email,paid\n", "ok@example.com,gift\n",
-                "=cmd()@example.com,paid\n", "ok@example.com\n", ""):
+    assert [p["email"] for p in listed] == ["kim@example.com", "sam@example.com", "new+1@example.co.uk"]
+    assert listed[0] == kim
+    for bad in ("ok@example.com,free,lifetime\nnot-an-email,free,lifetime\n", "ok@example.com,gift,lifetime\n",
+                "=cmd()@example.com,free,lifetime\n", "ok@example.com,free\n", "ok@example.com,free,\n", "",
+                "ok@example.com,free,lifetime\nkim@example.com,free,2098-01-01\n"):
         people.write_text(bad)
         with pytest.raises(SystemExit):
             make_unlock_keys.main(["import", str(people)])
         assert make_unlock_keys.read_customers() == listed
+    # Longer replaces the old key. Cancelling stops both.
+    make_unlock_keys.main(["add", "sam@example.com", "paid", "lifetime"])
+    replaced, longer = [p for p in make_unlock_keys.read_customers() if p["email"] == "sam@example.com"]
+    assert (replaced["status"], longer["ends"]) == ("replaced", "lifetime")
     make_unlock_keys.main(["cancel", "sam@example.com"])
-    assert trial.working_key(sam["key"]) is None and trial.working_key(kim["key"])
-    make_unlock_keys.main(["add", "sam@example.com", "paid"])
-    assert trial.working_key(make_unlock_keys.read_customers()[-1]["key"])[1] == "sam@example.com"
+    assert [trial.key_problem(trial.read_key(p["key"])) for p in (replaced, longer, kim)] == [
+        "This key was cancelled."] * 2 + [""]
     if os.name == "posix":
-        assert (folder / "customers.csv").stat().st_mode & 0o077 == 0
-
-
-def test_app_shows_whose_key_it_is_and_the_email_cannot_be_swapped(shop):
-    assert trial.status()["email"] == ""
-    key = make_unlock_keys.make_key(shop.signer, "sam@example.com")
-    response = shop.client.post("/api/trial/unlock", json={"key": key})
-    assert (response.json["unlocked"], response.json["email"]) == (True, "sam@example.com")
-    raw = base64.b32decode(key.split("-", 1)[1] + "=" * (-len(key.split("-", 1)[1]) % 8))
-    forged = base64.b32encode(raw.replace(b"sam@", b"kim@")).decode().rstrip("=")
-    assert trial.read_key("YUBSUB-" + forged) is None
+        for name in ("customers.csv", "private-key.txt"):
+            assert (folder / name).stat().st_mode & 0o077 == 0
+    # Losing the private key must never silently replace it.
+    (folder / "private-key.txt").unlink()
+    with pytest.raises(SystemExit):
+        make_unlock_keys.main(["add", "ok@example.com", "free", "lifetime"])
 
 
 def test_the_test_setup_can_never_be_released(shop, monkeypatch):
