@@ -244,6 +244,8 @@ def test_buying_while_offline_says_so_and_nonsense_is_never_sent(shop, gumroad):
     gumroad.online, gumroad.asked = True, 0
     assert "didn't work" in trial.unlock("my key is & hello") and gumroad.asked == 0
     assert "didn't work" in trial.unlock("AAAA1111-BBBB2222") and gumroad.asked == 1
+    # Everyone who got an earlier version has a Payhip key in this shape.
+    assert "old Payhip key" in trial.unlock("WTKP4-66NL5-HMKQW-GFSCZ") and gumroad.asked == 1
 
 
 def test_the_request_gumroad_receives(shop, monkeypatch):

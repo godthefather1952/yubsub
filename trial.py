@@ -327,6 +327,9 @@ def unlock(text):
         problem = key_problem(key) if key else wrong
         change = {"key": text}
     else:
+        if re.fullmatch(r"[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){3}", text):
+            return ("That's your old Payhip key, which doesn't unlock this version. "
+                    "Use a newer key if you were sent one, or subscribe.")
         if not re.fullmatch(r"[A-Za-z0-9-]{8,80}", text):
             return wrong
         try:
