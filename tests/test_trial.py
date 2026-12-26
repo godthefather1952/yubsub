@@ -165,6 +165,7 @@ def test_spotify_playlists_have_the_same_limit(shop, monkeypatch):
     monkeypatch.setattr(spotify_source, "select_match", lambda *_: {"artist": "A"})
     monkeypatch.setattr(spotify_source, "_fetch_ranked_audio", lambda *a: a[1])
     monkeypatch.setattr(spotify_source, "transcode", lambda src, out, *_: out.write_bytes(b"audio"))
+    monkeypatch.setattr(spotify_source.shutil, "which", lambda name: "/bin/" + name)
     trial.count(21)
     job = dict(make_job(trial.songs_left()), source="spotify", url=url)
     spotify_source.run_spotify_job(job)
