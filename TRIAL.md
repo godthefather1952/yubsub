@@ -25,28 +25,26 @@ The app sends Gumroad only the license key and product ID.
 
 ## People you name (personal keys)
 
-Nobody gets a personal key unless you name them and say how long it lasts.
-Run these on your own computer, from a checkout of this project:
+Use the **YUBSUB Key Maker**, a small program for Windows and Mac. It works
+offline. Nobody gets a key unless you put something under Ends for them.
 
-```bash
-python -m pip install -r requirements.txt cryptography
+1. Your Excel sheet needs a column headed **Email** and one headed **Ends**.
+   Under Ends, put `lifetime` or a date. Leave it empty for everyone who gets no
+   key. Any other columns are yours and are kept.
+2. Open the Key Maker, choose the file and click **Make keys**.
+3. It saves a copy next to your sheet, such as `customers with keys.xlsx`, with a
+   **YUBSUB key** column. Your own sheet is never changed.
 
-python scripts/make_unlock_keys.py add kim@example.com free lifetime
-python scripts/make_unlock_keys.py add sam@example.com paid 2027-12-31
-python scripts/make_unlock_keys.py import people.csv         # many at once
-python scripts/make_unlock_keys.py list                      # everyone and their keys
-python scripts/make_unlock_keys.py cancel sam@example.com    # stops in the next release
-```
+Run it again whenever you add people. The same person with the same end date
+always gets the same key, on either computer.
 
-For `import`, put one person on each line: `kim@example.com,free,lifetime`.
-If any line is wrong or incomplete, nothing is added.
+**Two computers:** click **Make my private key** on the first one only, then
+**Save a backup** to a USB drive. On the second, click **Choose backup file**.
+Never email the private key, put it in a chat or commit it.
 
-`paid` and `free` are notes for you. Both unlock everything until the date you
-chose, without internet.
-
-The list is `customers.csv` in the "YUBSUB unlock keys" folder in your home
-folder, next to your private key. Back up that folder. Never commit it or share
-it. For a mail merge, use only the rows whose status is `active`.
+**Cancelling:** `python scripts/cancel_key.py KEY`, then release. A cancelled
+person who comes back needs a different end date to get a new key. Changing
+someone's end date does not stop the key they already have.
 
 ## Turn it on for real
 
@@ -54,9 +52,9 @@ it. For a mail merge, use only the rows whose status is `active`.
    turn on license keys for it.
 2. In `trial.json`, set `gumroad_product_id`, and the `url` of both plans to the
    product's page.
-3. Empty `unlock_public_key` and `revoked_keys`, and set `test_setup` to `false`.
-4. Name your first person as above. The first run creates your private key and
-   puts the matching public key in `trial.json`.
+3. Empty `revoked_keys`, and set `test_setup` to `false`.
+4. In the Key Maker, click **Copy app code** and put that code in
+   `unlock_public_key`. It is safe to share.
 5. Commit `trial.json` and release as usual. Every copy from v0.10.0 on must update.
 6. Send the personal keys after the release. Older versions have nowhere to paste one.
 

@@ -4,7 +4,7 @@ Two things unlock the app:
 
 * A subscription bought on Gumroad. The app asks Gumroad about the buyer's
   license key once a day and keeps working for a week without internet.
-* A personal key the owner made for one named person (scripts/make_unlock_keys.py).
+* A personal key the owner made for one named person (keymaker/keymaker.py).
   It is signed with the owner's private key, checked here offline, and lasts for
   life or until the date the owner chose.
 

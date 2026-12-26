@@ -18,9 +18,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "keymaker")]
 import app as backend
-import make_unlock_keys
+import cancel_key
+import keymaker
 import spotify_source
 import trial
 
@@ -53,7 +54,7 @@ def shop(monkeypatch, tmp_path):
 
 
 def lifetime(shop, email="kim@example.com"):
-    return make_unlock_keys.make_key(shop.signer, email, None)
+    return keymaker.make_key(shop.signer, email, None)
 
 
 def test_off_until_the_owner_finishes_setup_and_never_from_source(shop, monkeypatch):
@@ -91,7 +92,7 @@ def test_a_genuine_key_unlocks_for_life(shop):
 
 def test_a_key_with_an_end_date_works_through_that_day(shop, monkeypatch):
     ends = date.today() + timedelta(days=30)
-    assert trial.unlock(make_unlock_keys.make_key(shop.signer, "sam@example.com", ends)) is None
+    assert trial.unlock(keymaker.make_key(shop.signer, "sam@example.com", ends)) is None
     trial.count(3)                                   # Not counted while unlocked.
 
     class Later(date):
@@ -118,9 +119,9 @@ def test_changed_foreign_or_unnamed_keys_are_refused(shop):
     key = lifetime(shop)
     changed = key[:12] + ("A" if key[12] != "A" else "B") + key[13:]
     assert trial.read_key(changed) is None
-    assert trial.read_key(make_unlock_keys.make_key(
+    assert trial.read_key(keymaker.make_key(
         Ed25519PrivateKey.generate(), "kim@example.com", None)) is None
-    assert trial.read_key(make_unlock_keys.make_key(shop.signer, "", None)) is None
+    assert trial.read_key(keymaker.make_key(shop.signer, "", None)) is None
     # Neither the name nor the end date can be edited.
     raw = base64.b32decode(key.split("-", 1)[1] + "=" * (-len(key.split("-", 1)[1]) % 8))
     for forged in (raw.replace(b"kim@", b"sam@"), raw[:9] + b"\x01" + raw[10:]):
@@ -355,62 +356,16 @@ def test_spotify_playlists_have_the_same_limit(shop, monkeypatch):
     shutil.rmtree(job["directory"])
 
 
-@pytest.fixture
-def folder(monkeypatch, tmp_path):
-    """The owner's key folder, before the first run."""
+def test_cancelling_needs_only_the_key(shop, tmp_path, monkeypatch):
     settings = tmp_path / "trial.json"
-    values = json.loads((ROOT / "trial.json").read_text())
-    values.update(unlock_public_key="", revoked_keys=[])
-    settings.write_text(json.dumps(values))
-    monkeypatch.setattr(make_unlock_keys, "SETTINGS", settings)
-    monkeypatch.setattr(make_unlock_keys, "FOLDER", tmp_path / "keys")
-    monkeypatch.setattr(trial, "settings", lambda: json.loads(settings.read_text()))
-    return tmp_path / "keys"
-
-
-def test_only_named_people_get_keys_and_each_length_is_chosen(folder, tmp_path, capsys):
-    for incomplete in (["create", "100"], ["add", "kim@example.com", "free"], ["add"],
-                       ["add", "kim@example.com", "free", "forever"],
-                       ["add", "kim@example.com", "free", "2020-01-01"],
-                       ["add", "kim@example.com", "free", ""]):
-        with pytest.raises(SystemExit):
-            make_unlock_keys.main(incomplete)
-    assert make_unlock_keys.read_customers() == []
-    make_unlock_keys.main(["add", " Kim@Example.com ", "free", "lifetime"])
-    make_unlock_keys.main(["add", "sam@example.com", "paid", "2098-12-31"])
-    kim, sam = make_unlock_keys.read_customers()
-    assert (kim["email"], kim["type"], kim["ends"]) == ("kim@example.com", "free", "lifetime")
-    assert trial.read_key(kim["key"])[1:] == ("kim@example.com", None)
-    assert trial.read_key(sam["key"])[1:] == ("sam@example.com", date(2098, 12, 31))
-    assert sam["key"] in capsys.readouterr().out
-    # A bulk import keeps existing keys, and one bad line changes nothing.
-    people = tmp_path / "people.csv"
-    people.write_text("email,type,ends\nkim@example.com,free,lifetime\nnew+1@example.co.uk,free,2098-01-31\n")
-    make_unlock_keys.main(["import", str(people)])
-    listed = make_unlock_keys.read_customers()
-    assert [p["email"] for p in listed] == ["kim@example.com", "sam@example.com", "new+1@example.co.uk"]
-    assert listed[0] == kim
-    for bad in ("ok@example.com,free,lifetime\nnot-an-email,free,lifetime\n", "ok@example.com,gift,lifetime\n",
-                "=cmd()@example.com,free,lifetime\n", "ok@example.com,free\n", "ok@example.com,free,\n", "",
-                "ok@example.com,free,lifetime\nkim@example.com,free,2098-01-01\n"):
-        people.write_text(bad)
-        with pytest.raises(SystemExit):
-            make_unlock_keys.main(["import", str(people)])
-        assert make_unlock_keys.read_customers() == listed
-    # Longer replaces the old key. Cancelling stops both.
-    make_unlock_keys.main(["add", "sam@example.com", "paid", "lifetime"])
-    replaced, longer = [p for p in make_unlock_keys.read_customers() if p["email"] == "sam@example.com"]
-    assert (replaced["status"], longer["ends"]) == ("replaced", "lifetime")
-    make_unlock_keys.main(["cancel", "sam@example.com"])
-    assert [trial.key_problem(trial.read_key(p["key"])) for p in (replaced, longer, kim)] == [
-        "This key was cancelled."] * 2 + [""]
-    if os.name == "posix":
-        for name in ("customers.csv", "private-key.txt"):
-            assert (folder / name).stat().st_mode & 0o077 == 0
-    # Losing the private key must never silently replace it.
-    (folder / "private-key.txt").unlink()
+    settings.write_text(json.dumps(shop.values))
+    monkeypatch.setattr(trial, "settings", trial.settings)      # Put back afterwards.
+    assert cancel_key.cancel(lifetime(shop), settings).email == "kim@example.com"
+    cancel_key.cancel(lifetime(shop), settings)
+    assert len(json.loads(settings.read_text())["revoked_keys"]) == 1
+    assert trial.key_problem(trial.read_key(lifetime(shop))) == "This key was cancelled."
     with pytest.raises(SystemExit):
-        make_unlock_keys.main(["add", "ok@example.com", "free", "lifetime"])
+        cancel_key.cancel("YUBSUB-NOPE", settings)
 
 
 def test_the_test_setup_can_never_be_released(shop, monkeypatch):
