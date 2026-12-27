@@ -19,6 +19,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from mutagen import File as MutagenFile
+
+import secure_web
 from music_matcher import base_title, normalize, primary_artist, isrc as valid_isrc
 
 EXTENSIONS = {".mp3", ".flac", ".wav", ".m4a", ".ogg", ".opus", ".aif", ".aiff"}
@@ -158,7 +160,7 @@ def _oembed_track(canonical):
     query = urlencode({"url": canonical})
     request = Request("https://open.spotify.com/oembed?" + query,
                       headers={"User-Agent": "YUBSUB/0.6", "Accept": "application/json"})
-    with urlopen(request, timeout=8) as response:
+    with urlopen(request, timeout=8, context=secure_web.context()) as response:
         if response.url.split("?", 1)[0] != "https://open.spotify.com/oembed":
             raise ValueError("Unexpected Spotify metadata redirect.")
         body = response.read(65537)

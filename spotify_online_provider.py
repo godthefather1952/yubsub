@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 
 import yt_dlp
 
+import secure_web
 from music_matcher import (base_title, normalize, primary_artist, similar,
                            rank_online_matches, MAX_CANDIDATES, MAX_ONLINE_CANDIDATES,
                            version_tags, seconds, TAGS)
@@ -61,7 +62,7 @@ def _read_https(url, allowed_path, limit=_META_LIMIT):
         "User-Agent": "Mozilla/5.0 (compatible; YUBSUB/0.6)",
         "Accept": "text/html,application/json",
     })
-    with urlopen(request, timeout=16) as response:
+    with urlopen(request, timeout=16, context=secure_web.context()) as response:
         # Never follow a Spotify metadata redirect to an arbitrary host.
         if response.url.split("?", 1)[0] != url.split("?", 1)[0]:
             raise ValueError("Unexpected Spotify redirect.")
