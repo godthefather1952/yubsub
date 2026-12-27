@@ -1,25 +1,25 @@
-# YUBSUB Desktop v0.10.0 — Always up to date
+# YUBSUB Desktop v0.11.0 — 25 free songs, then a subscription
 
 ## New
-- YUBSUB checks for a new version every time it opens. If yours is out of date,
-  it tells you and updates before you continue.
-- Windows downloads, installs and reopens by itself. On a Mac, choose Install
-  Update. On Linux and ChromeOS, open the downloaded file and choose Install.
-- A running conversion is never interrupted, and YUBSUB still opens if you are
-  offline.
+- YUBSUB now includes 25 free songs. After that, it's $5.99 a month or $25.99 a
+  year. This includes people updating from an older version.
+- Only songs that finish count. Failed and cancelled songs are free.
+- To subscribe, click Subscribe in YUBSUB. Gumroad takes the payment and gives you
+  a key. Paste it into YUBSUB once to unlock it.
+- You can cancel at any time from your Gumroad library. YUBSUB keeps working until
+  the time you paid for runs out.
+
+## If you had YUBSUB before
+- License keys from Payhip don't unlock this version.
+- If we emailed you a new key, click Subscribe in YUBSUB and paste it in.
 
 ## Important
+- Subscriptions are checked online once a day. YUBSUB works offline for at least a
+  week between checks.
 - Spotify links identify songs; the audio comes from matching YouTube recordings,
   so an occasional match may be a different recording.
 - No protected Spotify stream extraction or decryption.
 - Download only audio you own or are permitted to save.
 - Converting audio to FLAC cannot recover lost fidelity. WAV artwork display
   depends on the player.
-- Updates are signed and verified before they install. From this version on,
-  new releases are required.
-
-## Rollback
-v0.10.0 and later always update to the newest release. v0.9.0 does not:
-- [macOS v0.9.0](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.9.0)
-- [Windows v0.9.0](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.9.0)
-- [Linux and ChromeOS v0.9.0](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.9.0)
+- Updates are signed and verified before they install. New releases are required.

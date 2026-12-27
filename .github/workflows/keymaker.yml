@@ -1,0 +1,63 @@
+name: Build the owner's Key Maker
+
+# A private tool for the owner, saved as a build download and never released.
+on:
+  pull_request:
+    paths:
+      - "keymaker/**"
+      - "trial.py"
+      - ".github/workflows/keymaker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Key Maker (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Windows, runner: windows-2022}
+          - {name: Mac-Apple-Silicon, runner: macos-15}
+          - {name: Mac-Intel, runner: macos-15-intel}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install and test
+        run: |
+          python -m pip install -r requirements.txt pytest pyinstaller 'cryptography>=44,<49' 'openpyxl>=3.1,<4'
+          python -m pytest -q tests/test_keymaker.py tests/test_trial.py
+      - name: Build
+        run: |
+          kind=$([ "$RUNNER_OS" = Windows ] && echo --onefile || echo --onedir)
+          python -m PyInstaller --clean --noconfirm --windowed "$kind" --paths . \
+            --name "YUBSUB Key Maker" keymaker/keymaker.py
+      - name: Open the finished program and make a key with it
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -Command '$p = Start-Process -FilePath "dist/YUBSUB Key Maker.exe" -ArgumentList "--smoke-test" -PassThru -Wait; exit $p.ExitCode'
+          else
+            "dist/YUBSUB Key Maker.app/Contents/MacOS/YUBSUB Key Maker" --smoke-test
+          fi
+      - name: Package
+        run: |
+          mkdir -p out
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "dist/YUBSUB Key Maker.exe" out/
+          else
+            ditto -c -k --sequesterRsrc --keepParent "dist/YUBSUB Key Maker.app" "out/YUBSUB Key Maker.zip"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YUBSUB-Key-Maker-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30

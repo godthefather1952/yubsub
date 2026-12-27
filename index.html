@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0c0e">
-  <meta name="yubsub-release-channel" content="v0.10.0">
+  <meta name="yubsub-release-channel" content="v0.11.0">
   <meta name="description" content="YUBSUB by 2.wav. Turn authorized YouTube playlists into organized MP3 ZIP archives.">
   <title>YUBSUB — Your playlist. One ZIP.</title>
   <style>
@@ -166,6 +166,27 @@
     #gate-action{width:100%;margin-top:22px;padding:15px;border:0;border-radius:11px;background:var(--yellow);color:#171717;font-size:14px;font-weight:900}
     #gate-action:focus-visible{outline:2px solid white;outline-offset:3px}
     .update-required{overflow:hidden}
+    /* Free songs, then a subscription (trial.py). */
+    .trial{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 22px;padding:11px 11px 11px 15px;border:1px solid #4e4c3c;border-radius:13px;background:#1b1b16;font-size:13px;font-weight:750;line-height:1.35}
+    #trial-unlock{flex:none;padding:10px 13px;border:0;border-radius:9px;background:var(--yellow);color:#171717;font-size:12px;font-weight:900;white-space:nowrap}
+    .trial-cut{margin:10px 0 0;color:var(--yellow);font-size:13px;line-height:1.45}
+    #unlock{width:min(calc(100% - 40px),470px);padding:32px;border:1px solid #5a5750;border-top:4px solid var(--yellow);border-radius:20px;background:var(--surface);color:var(--white);box-shadow:0 22px 90px #000b}
+    #unlock::backdrop{background:#0b0c0ed9}
+    #unlock h2{margin:0;font-size:25px;font-weight:950;letter-spacing:-.03em;line-height:1.15}
+    #unlock p{margin:14px 0 0;color:#cfcec8;font-size:14px;line-height:1.6}
+    .plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}
+    .plans a{display:block;padding:17px 12px;border-radius:11px;background:var(--yellow);color:#171717;text-align:center;text-decoration:none}
+    .plans b{display:block;font-size:16px;font-weight:950}
+    .plans small{display:block;margin-top:8px;color:var(--yellow);font-size:13px;font-weight:850;line-height:1.3;text-align:center}
+    #unlock .fine{margin-top:11px;color:#a8a9a5;font-size:12px}
+    #unlocked-for a{color:var(--yellow)}
+    #unlock-form label{display:block;margin-top:24px}
+    #unlock-key{display:block;width:100%;margin-top:9px;padding:13px 12px;border:1px solid #505053;border-radius:11px;outline:0;background:#0b0d0f;color:var(--white);font-size:13px}
+    #unlock-key:focus{border-color:var(--yellow)}
+    #unlock .unlock-error{color:#ffb4a8;font-size:13px}
+    .unlock-actions{display:flex;gap:10px;margin-top:14px}
+    .unlock-actions button{flex:1;padding:13px;border:1px solid #545453;border-radius:11px;background:#26282b;color:var(--white);font-size:13px;font-weight:850}
+    #unlock a:focus-visible,#unlock button:focus-visible,#trial-unlock:focus-visible{outline:2px solid white;outline-offset:3px}
     [hidden]{display:none!important}
     /* Keep the headline pinned while the converter and its results scroll. */
     @media(min-width:761px) and (min-height:520px){
@@ -194,6 +215,18 @@
       <button type="button" id="gate-action" hidden></button>
     </div>
   </div>
+  <dialog id="unlock" aria-labelledby="unlock-title">
+    <h2 id="unlock-title">Keep converting</h2>
+    <p id="unlock-text"></p>
+    <div class="plans" id="plans"></div>
+    <p class="fine">Renews automatically until you cancel. You can cancel at any time.</p>
+    <form id="unlock-form">
+      <label for="unlock-key">Have a key? Paste it here</label>
+      <input id="unlock-key" type="text" required spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Your key">
+      <p class="unlock-error" id="unlock-error" role="alert" hidden></p>
+      <div class="unlock-actions"><button type="button" id="unlock-close">Not now</button><button type="submit" id="unlock-submit">Unlock</button></div>
+    </form>
+  </dialog>
   <div id="page">
   <div class="container">
     <header class="mast">
@@ -201,7 +234,7 @@
         <span class="brandicon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 18V14M9 24V8M14 20V12M19 27V5M24 22V10M29 18V14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>
         <span class="brandwords"><span class="brandname">yubsub<span style="color:var(--yellow)">.</span></span><span class="byline">BY 2.WAV</span></span>
       </a>
-      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.10.0</span></div>
+      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.11.0</span></div>
     </header>
     <main class="main">
       <section class="headline-panel" aria-labelledby="headline">
@@ -217,6 +250,7 @@
           <div class="workspace-actions"><button class="update-button" type="button" id="updates" hidden>CHECK FOR UPDATES</button><span class="live" id="system">READY TO RUN</span></div>
         </div>
         <div class="workspace-body">
+          <div class="trial" id="trial" hidden><span id="trial-left" role="status"></span><button type="button" id="trial-unlock"></button></div>
           <form id="form">
             <div class="field-head"><label for="url"><span class="num">01 /</span> <span id="linklabel">PASTE A LINK</span></label><span class="field-help" id="url-source-help">Spotify, YouTube or SoundCloud</span></div>
             <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="Paste a Spotify, YouTube or SoundCloud link"><button type="button" class="paste" id="paste">PASTE</button></div>
@@ -282,6 +316,7 @@
           <div class="result" id="results" hidden aria-live="polite">
             <div class="resulttop"><strong id="stage">Starting conversion</strong><span id="count">—</span></div>
             <p id="current">Connecting to converter…</p>
+            <p class="trial-cut" id="trial-cut" hidden></p>
             <div class="meter" id="progress" role="progressbar" aria-label="Conversion progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="fill"></div></div>
             <div class="resultfoot"><span id="percent">0%</span><button type="button" class="cancel" id="cancel">CANCEL JOB</button></div>
             <a id="download" class="download" href="#" hidden><span id="download-text">↓ DOWNLOAD YOUR MP3 ZIP</span><span aria-hidden="true">↗</span></a>
@@ -290,6 +325,7 @@
           </div>
           <div class="error" id="error" role="alert" hidden></div>
           <div class="footnote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg> NO ACCOUNT REQUIRED · TEMPORARY FILES AUTO-DELETE</div>
+          <div class="footnote" id="unlocked-for" hidden></div>
         </div>
       </section>
     </main>
@@ -385,7 +421,7 @@
       const clearError = () => { el("error").hidden = true; el("error").textContent = ""; };
       const meter = value => { const n = Math.max(0,Math.min(100,Math.round(value))); el("fill").style.width = n + "%"; el("percent").textContent = n + "%"; el("progress").setAttribute("aria-valuenow",String(n)); };
       const end = () => { busy=false; el("go").disabled=false; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=false); updateModeUI(); el("cancel").hidden=true; };
-      const startUI = () => { el("missing-artwork").hidden=true; el("missing-artwork-list").replaceChildren(); jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=(jobSource==="spotify"||jobSource==="soundcloud")?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
+      const startUI = () => { el("missing-artwork").hidden=true; el("missing-artwork-list").replaceChildren(); el("trial-cut").hidden=true; jobMode=selectedMode(); jobFormat=selectedFormat(); jobSource=selectedSource(); busy=true; [...sourceRadios,...modeRadios,...formatRadios].forEach(input => input.disabled=true); el("go").disabled=true; el("gotext").textContent=(jobSource==="spotify"||jobSource==="soundcloud")?"DOWNLOADING…":jobMode==="single"?"CONVERTING VIDEO…":"CONVERTING PLAYLIST…"; el("cancel").hidden=false; el("results").hidden=false; el("download").hidden=true; el("skipped").hidden=true; el("stage").textContent="Starting conversion"; el("current").textContent="Connecting to converter…"; el("count").textContent="—"; el("system").textContent="WORKING"; clearError(); meter(1); };
       async function api(path, options) { const r=await fetch(apiUrl(path),{cache:"no-store",...options}); const data=await r.json().catch(()=>({})); if(!r.ok) throw Error(data.error||("Server returned "+r.status)); return data; }
       function skipped(items) { const list=el("skiplist"); list.replaceChildren(); if(!items||!items.length){el("skipped").hidden=true;return;} for(const message of items){const li=document.createElement("li");li.textContent=message;list.append(li);} el("skiptitle").textContent=items.length+" skipped track(s)"; el("skipped").hidden=false; }
       function missingArtwork(items) {
@@ -399,6 +435,69 @@
         el("missing-artwork-title").textContent = list.childElementCount+" song(s) without verified cover art";
         el("missing-artwork").hidden = list.childElementCount===0;
       }
+      // Free songs, then a subscription. The desktop app keeps the count.
+      let trial=null;
+      function showTrial(info){
+        trial=info.active&&!info.unlocked?info:null;
+        el("trial").hidden=!trial;
+        const line=el("unlocked-for");
+        line.replaceChildren();
+        if(info.unlocked){
+          const who=info.email?" for "+info.email:"";
+          line.append(info.kind==="subscription"
+            ?(info.ends?"Subscription"+who+" ends on "+info.ends+". ":"Subscribed"+who+". ")
+            :"Unlocked"+who+(info.ends?" until "+info.ends:""));
+          if(info.manage_url){
+            const link=document.createElement("a");
+            link.href=info.manage_url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Manage subscription";
+            line.append(link);
+          }
+        }
+        line.hidden=!line.childNodes.length;
+        if(!trial){el("trial-cut").hidden=true;el("unlock").close();return;}
+        const used="You've used your "+trial.free+" free songs";
+        el("trial-left").textContent=[trial.notice,trial.left?trial.left+" of "+trial.free+" free songs left":trial.notice?"":used].filter(Boolean).join(" ");
+        el("trial-unlock").textContent=trial.reconnect?"CHECK AGAIN":"SUBSCRIBE";
+        el("unlock-text").textContent=(trial.notice?trial.notice+" ":trial.left?"":used+". ")+"Subscribe to convert as many songs as you like.";
+        el("plans").replaceChildren(...trial.plans.map(plan=>{
+          const box=document.createElement("div"),link=document.createElement("a"),price=document.createElement("b"),note=document.createElement("small");
+          link.href=plan.url;link.target="_blank";link.rel="noopener noreferrer";
+          price.textContent=plan.price+" a "+plan.per;note.textContent=plan.note;
+          link.append(price);box.append(link);if(plan.note)box.append(note);return box;
+        }));
+      }
+      const loadTrial=async()=>{
+        try{
+          const info=await api("/api/trial");
+          showTrial(info);
+          if(info.check_due)showTrial(await api("/api/trial/refresh",{method:"POST"}));
+        }catch{}
+      };
+      function openUnlock(){el("unlock-error").hidden=true;if(!el("unlock").open)el("unlock").showModal();}
+      function trialCut(s){   // A playlist with more songs than the trial has left.
+        const cut=s.free_limit!=null&&s.total>s.free_limit&&(s.status!=="complete"||s.succeeded>=s.free_limit&&s.done<s.total);
+        el("trial-cut").hidden=!cut;
+        if(cut)el("trial-cut").textContent=s.status==="complete"
+          ?"Your free songs ran out before the end of this playlist. Subscribe to convert all "+s.total+"."
+          :"This playlist has "+s.total+" songs. You have "+s.free_limit+" free "+(s.free_limit===1?"song":"songs")+" left, so YUBSUB will stop there.";
+      }
+      el("trial-unlock").addEventListener("click",async()=>{
+        if(!trial.reconnect){openUnlock();return;}   // Already a subscriber: never ask them to pay again.
+        el("trial-unlock").disabled=true;
+        try{showTrial(await api("/api/trial/refresh",{method:"POST"}));}catch(e){error(e.message);}
+        finally{el("trial-unlock").disabled=false;}
+      });
+      el("unlock-close").addEventListener("click",()=>el("unlock").close());
+      el("unlock-form").addEventListener("submit",async event=>{
+        event.preventDefault();
+        el("unlock-error").hidden=true;el("unlock-submit").disabled=true;
+        try{
+          showTrial(await api("/api/trial/unlock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:el("unlock-key").value})}));
+          el("system").textContent="UNLOCKED";clearError();
+        }catch(e){el("unlock-error").textContent=e.message;el("unlock-error").hidden=false;}
+        finally{el("unlock-submit").disabled=false;}
+      });
+      if(!NEEDS_API)loadTrial();
       function next() { clearTimeout(pollTimer); pollTimer=setTimeout(poll,1300); }
       const audioOnlySource = () => jobSource==="spotify"||jobSource==="soundcloud";
       async function poll() {
@@ -424,6 +523,7 @@
           el("count").textContent=s.total?(s.done+" / "+s.total+(jobMode==="single"?(audioOnlySource()?" SONG":" VIDEO"):" TRACKS")):"SCANNING";
           el("current").textContent=s.current||"";
           skipped(s.failed);
+          trialCut(s);
           if(s.status==="queued"||s.status==="reading") { el("stage").textContent=jobMode==="single"?(audioOnlySource()?"Reading song":"Reading video"):"Reading playlist"; el("current").textContent=jobMode==="single"?(audioOnlySource()?"Checking song details…":"Checking video details…"):"Finding available tracks…"; meter(2); }
           else if(s.status==="downloading") { el("stage").textContent=jobMode==="single"?(audioOnlySource()?"Converting song to ":"Converting video to ")+jobFormat.toUpperCase():"Converting "+jobFormat.toUpperCase()+" files"; meter(s.total?(s.done+(s.track_percent||0)/100)/s.total*95:3); }
           else if(s.status==="zipping") { el("stage").textContent="Packaging your ZIP"; meter(97); }
@@ -438,7 +538,7 @@
               :" · "+s.tagged_count+" tagged · "+s.official_art_count+" album covers"+(s.thumbnail_art_count?" · "+s.thumbnail_art_count+" thumbnails":"")):"")+(s.title?" · "+s.title:"");
             meter(100);
             el("download").href=apiUrl("/api/jobs/"+encodeURIComponent(jobId)+"/download");
-            el("download").hidden=false;el("system").textContent="COMPLETE";safeStore(null);end();return;
+            el("download").hidden=false;el("system").textContent="COMPLETE";safeStore(null);end();loadTrial();return;
           }
           else if(s.status==="error"||s.status==="cancelled") {
             error(s.status==="cancelled"?"Conversion cancelled.":(s.error||"Conversion failed."));
@@ -507,6 +607,7 @@
         el("gate-action").hidden=!action;
         el("gate-action").textContent=action;
         if(el("update-gate").hidden){
+          el("unlock").close();
           el("update-gate").hidden=false;
           document.documentElement.classList.add("update-required");
           el("page").inert=true;
@@ -645,6 +746,7 @@
       el("form").addEventListener("submit",async event=>{
         event.preventDefault();if(busy||previewingSpotify)return;
         if(required){showGate("Starting the update.");installUpdate();return;}
+        if(trial&&!trial.left&&!trial.reconnect){openUnlock();return;}
         const link=el("url").value.trim();
         clearError();
         clearTimeout(pollTimer);jobId=null;retries=0;startUI();

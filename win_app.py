@@ -50,6 +50,7 @@ def smoke_test():
     assert b"YUBSUB" in client.get("/").data
     assert client.get("/static/config.js").status_code == 200
     assert client.get("/api/health").json["ok"] is True
+    backend.trial.self_test()
     from win_updater import installed_version
     print(json.dumps({"ok": True, "version": installed_version(),
                       "health": client.get("/api/health").json, "tools": found}, indent=2))
