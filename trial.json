@@ -16,9 +16,7 @@
   ],
   "gumroad_product_id": "WcTJIm00QMHbwUCXtgufrQ==",
   "manage_url": "https://gumroad.com/library",
-  "unlock_public_key": "5XxEaRwrHlbvHYvwlf1Tf1GDCJakLMkrU5vlmy7ABl8=",
-  "revoked_keys": [
-    "dc0e21909fef6858"
-  ],
+  "unlock_public_key": "+nOo8DCoAow52i+pdQI7XJfYMiUp6FAEwVVqb7KnOP0=",
+  "revoked_keys": [],
   "test_setup": true
 }
