@@ -11,7 +11,7 @@
 
 ## If you had YUBSUB before
 - License keys from Payhip don't unlock this version.
-- If you paid for YUBSUB before, look for an email with your new key.
+- If we emailed you a new key, click Subscribe in YUBSUB and paste it in.
 
 ## Important
 - Subscriptions are checked online once a day. YUBSUB works offline for at least a
