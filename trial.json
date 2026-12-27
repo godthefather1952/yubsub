@@ -5,16 +5,16 @@
       "price": "$5.99",
       "per": "month",
       "note": "",
-      "url": "https://example.com/"
+      "url": "https://gumroad.com/checkout?product=bmvkuf&option=t_N0ytDiinhkhv85OkLZQg%3D%3D&recurrence=monthly&quantity=1"
     },
     {
       "price": "$25.99",
       "per": "year",
       "note": "Save 64%",
-      "url": "https://example.com/"
+      "url": "https://gumroad.com/checkout?product=bmvkuf&option=t_N0ytDiinhkhv85OkLZQg%3D%3D&recurrence=yearly&quantity=1"
     }
   ],
-  "gumroad_product_id": "",
+  "gumroad_product_id": "WcTJIm00QMHbwUCXtgufrQ==",
   "manage_url": "https://gumroad.com/library",
   "unlock_public_key": "5XxEaRwrHlbvHYvwlf1Tf1GDCJakLMkrU5vlmy7ABl8=",
   "revoked_keys": [
