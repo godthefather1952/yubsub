@@ -1,6 +1,10 @@
-# YUBSUB Desktop v0.11.0 — 25 free songs, then a subscription
+# YUBSUB Desktop v0.11.1 — Spotify links fixed on Mac
 
-## New
+## Fixed
+- On some Macs, Spotify links stopped with a "CERTIFICATE_VERIFY_FAILED" error.
+  They work again.
+
+## New in v0.11.0
 - YUBSUB now includes 25 free songs. After that, it's $5.99 a month or $25.99 a
   year. This includes people updating from an older version.
 - Only songs that finish count. Failed and cancelled songs are free.

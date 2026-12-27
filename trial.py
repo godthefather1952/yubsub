@@ -16,7 +16,6 @@ import json
 import logging
 import os
 import re
-import ssl
 import sys
 import threading
 import time
@@ -27,6 +26,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
+
+import secure_web
 
 CONTEXT = b"YUBSUB-UNLOCK-V2\n"
 PREFIX = "YUBSUB"
@@ -129,13 +130,6 @@ def _test_answer(text):
         (datetime.now(timezone.utc) + timedelta(days=ends)).isoformat()}}
 
 
-def _secure():
-    import certifi
-    context = ssl.create_default_context()
-    context.load_verify_locations(certifi.where())   # A packaged Mac app finds none by itself.
-    return context
-
-
 def _ask_gumroad(text):
     """(HTTP status, answer). Raises OSError or ValueError without a real answer."""
     if settings().get("test_setup"):
@@ -146,7 +140,7 @@ def _ask_gumroad(text):
                       "increment_uses_count": "false"}).encode()
     request = Request(GUMROAD, data=form, headers={"User-Agent": "YUBSUB"})
     try:
-        with urlopen(request, timeout=8, context=_secure()) as response:
+        with urlopen(request, timeout=8, context=secure_web.context()) as response:
             return response.status, json.loads(response.read(200_000))
     except HTTPError as error:
         return error.code, json.loads(error.read(200_000))
@@ -348,7 +342,7 @@ def unlock(text):
 def self_test():
     """Packaged-app check: settings are bundled and both kinds of key can be checked."""
     settings()
-    _secure()
+    secure_web.context()
     if _public_key():
         assert read_key(PREFIX + "A" * 136) is None
         assert active(), "Fill in the plan links and gumroad_product_id in trial.json"
