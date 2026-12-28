@@ -1,6 +1,10 @@
-# YUBSUB Desktop v0.11.1 — Spotify links fixed on Mac
+# YUBSUB Desktop v0.11.2 — Clearer key message
 
-## Fixed
+## Changed
+- Entering an old Payhip key now tells you that Payhip keys are no longer eligible
+  and that subscriptions are through Gumroad.
+
+## Fixed in v0.11.1
 - On some Macs, Spotify links stopped with a "CERTIFICATE_VERIFY_FAILED" error.
   They work again.
 

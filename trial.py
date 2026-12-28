@@ -322,7 +322,7 @@ def unlock(text):
         change = {"key": text}
     else:
         if re.fullmatch(r"[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){3}", text):
-            return "This is an old key. Please subscribe or use your new key."   # From Payhip.
+            return "Payhip keys are no longer eligible. Subscribe through Gumroad."   # From Payhip.
         if not re.fullmatch(r"[A-Za-z0-9-]{8,80}", text):
             return wrong
         try:
