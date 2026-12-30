@@ -2,8 +2,10 @@
 
 Two things unlock the app:
 
-* A subscription bought on Gumroad. The app asks Gumroad about the buyer's
-  license key once a day and keeps working for a week without internet.
+* A subscription bought on Whop or, before that, on Gumroad. The app checks the
+  buyer's license key once a day and keeps working for a week without internet.
+  Gumroad is asked directly. Whop is asked through the owner's own small server
+  (supabase/functions/whop-license-verify), which holds the Whop API key.
 * A personal key the owner made for one named person (keymaker/keymaker.py).
   It is signed with the owner's private key, checked here offline, and lasts for
   life or until the date the owner chose.
@@ -37,6 +39,8 @@ FIRST_DAY = date(2020, 1, 1)
 SIGNATURE_BYTES = 64
 
 GUMROAD = "https://api.gumroad.com/v2/licenses/verify"
+WHOP_MANAGE = "https://whop.com/@me/settings/memberships/"
+GUMROAD_KEY = r"[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{8}){3}"
 RECONNECT = "Connect to the internet so YUBSUB can check your subscription."
 DAY = 24 * 60 * 60
 OFFLINE = 8 * DAY                # Always leaves a full week after a daily check.
@@ -71,6 +75,7 @@ def active():
     now = settings()
     return bool(getattr(sys, "frozen", False) and _public_key()
                 and now["plans"] and all(_link(plan["url"]) for plan in now["plans"])
+                and (not now.get("whop_verify_url") or _link(now["whop_verify_url"]))
                 and (now["gumroad_product_id"] or now.get("test_setup")))
 
 
@@ -119,7 +124,7 @@ def _day(value):
     return f"{value:%B} {value.day}, {value.year}"
 
 
-# Subscriptions, bought on Gumroad and checked online.
+# Subscriptions, bought on Whop or Gumroad and checked online.
 
 def _test_answer(text):
     """A pretend Gumroad for test copies. The release build refuses test_setup."""
@@ -156,7 +161,45 @@ def _moment(value):
     return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
 
 
-def check_subscription(text):
+def _shop(text):
+    """Which shop made this key. Gumroad's keys have a fixed shape."""
+    if not settings().get("whop_verify_url") or re.fullmatch(GUMROAD_KEY, text) or (
+            settings().get("test_setup") and text.startswith("TEST-")):
+        return "gumroad"
+    return "whop"
+
+
+def check_subscription(text, shop=None):
+    """What the shop says now: a dict to save, or None if it has no such key.
+
+    Raises OSError or ValueError when there is no clear answer. That must never
+    be mistaken for an ended subscription.
+    """
+    return _check_whop(text) if (shop or _shop(text)) == "whop" else _check_gumroad(text)
+
+
+def _check_whop(text):
+    url = settings().get("whop_verify_url")
+    if not url:
+        raise ValueError("Whop is not set up")
+    request = Request(url, data=json.dumps({"key": text}).encode(),
+                      headers={"User-Agent": "YUBSUB", "Content-Type": "application/json"})
+    # Anything but a plain 200 raises HTTPError, which is an OSError.
+    with urlopen(request, timeout=10, context=secure_web.context()) as response:
+        answer = json.loads(response.read(20_000))
+    if not isinstance(answer, dict) or not isinstance(answer.get("known"), bool):
+        raise ValueError("Unexpected answer about a Whop key")
+    if not answer["known"]:
+        return None
+    if not isinstance(answer.get("active"), bool):
+        raise ValueError("Unexpected answer about a Whop key")
+    return {"key": text, "shop": "whop", "checked": time.time(),
+            "ends": 0 if not answer["active"] else
+            _moment(answer["ends"]) if answer.get("ends") else None,
+            "email": "", "plan": str(answer.get("plan") or "")[:20], "manage": WHOP_MANAGE}
+
+
+def _check_gumroad(text):
     """What Gumroad says now: a dict to save, or None if it has no such key.
 
     Raises OSError or ValueError when there is no clear answer. That must never
@@ -178,7 +221,7 @@ def check_subscription(text):
     reversed_payment = any(str(purchase.get(name)).lower() == "true"
                            for name in ("refunded", "chargebacked"))
     identity = str(purchase.get("subscription_id") or "")
-    return {"key": text, "checked": time.time(),
+    return {"key": text, "shop": "gumroad", "checked": time.time(),
             "ends": 0 if reversed_payment else min(stops) if stops else None,
             "email": str(purchase.get("email") or "")[:254],
             "plan": str(purchase.get("recurrence") or "")[:20],
@@ -203,20 +246,20 @@ def _check_due(sub):
 
 
 def refresh():
-    """Ask Gumroad about the saved subscription. Being offline changes nothing."""
+    """Check the saved subscription. Being offline changes nothing."""
     with LOCK:
         saved = _load()["sub"]
     if not active() or not saved:
         return
     try:
-        found = check_subscription(saved["key"])
+        found = check_subscription(saved["key"], saved["shop"])
     except (OSError, ValueError, TypeError, OverflowError) as error:
         log.warning("Could not check the subscription: %s", type(error).__name__)
         return
     with LOCK:
         state = _load()
         if state["sub"] and state["sub"]["key"] == saved["key"]:
-            # Gumroad no longer accepts the key: refunded, removed or expired.
+            # The shop no longer accepts the key: refunded, removed or expired.
             state["sub"] = found or dict(saved, checked=time.time(), ends=0)
             _save(state)
 
@@ -258,7 +301,10 @@ def _load():
         return empty
     try:
         sub = saved["sub"]
-        state["sub"] = {"key": str(sub["key"]), "checked": float(sub["checked"]),
+        # Copies from before Whop saved no shop: theirs are all Gumroad keys.
+        state["sub"] = {"key": str(sub["key"]),
+                        "shop": "whop" if sub.get("shop") == "whop" else "gumroad",
+                        "checked": float(sub["checked"]),
                         "ends": None if sub["ends"] is None else float(sub["ends"]),
                         **{name: str(sub.get(name) or "") for name in ("email", "plan", "manage")}}
     except (KeyError, TypeError, ValueError):
@@ -329,7 +375,7 @@ def unlock(text):
         if re.fullmatch(r"[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){3}", text):
             return "Payhip keys are no longer eligible. " + (   # From Payhip.
                 "New subscriptions are currently paused." if paused() else
-                "Subscribe through Gumroad.")
+                "Subscribe to get a new key.")
         if not re.fullmatch(r"[A-Za-z0-9-]{8,80}", text):
             return wrong
         try:

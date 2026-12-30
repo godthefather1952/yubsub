@@ -31,6 +31,24 @@ YUBSUB once. The app checks it with Gumroad once a day.
 
 The app sends Gumroad only the license key and product ID.
 
+## Subscribers (Whop)
+
+Off while `whop_verify_url` in `trial.json` is empty. Gumroad keys and personal
+keys work the same whether it is on or off.
+
+The app never talks to Whop itself, because Whop's API key must stay on a server.
+It asks `supabase/functions/whop-license-verify`, which asks Whop and answers only
+whether the key works, when it ends and whether it is monthly or yearly.
+
+1. In Whop, make an API key with only the `member:basic:read` permission.
+2. In Supabase, add the secrets `WHOP_API_KEY` and `WHOP_PRODUCT_ID` (`prod_...`).
+3. Deploy the function with JWT verification off.
+4. Put its address in `whop_verify_url`, then test a real Whop key.
+
+- **Cancelled:** works until the time they paid for runs out.
+- **Renewal failed:** keeps working while Whop retries, then stops.
+- **Server or Whop down:** nobody is locked out for at least a week.
+
 ## People you name (personal keys)
 
 Use the **YUBSUB Key Maker**, a small program for Windows and Mac. It works

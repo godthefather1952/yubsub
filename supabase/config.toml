@@ -1,0 +1,2 @@
+[functions.whop-license-verify]
+verify_jwt = false
