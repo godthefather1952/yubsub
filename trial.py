@@ -74,6 +74,11 @@ def active():
                 and (now["gumroad_product_id"] or now.get("test_setup")))
 
 
+def paused():
+    """True while nobody can start a new subscription. Existing ones still work."""
+    return bool(settings().get("subscriptions_paused"))
+
+
 # Personal keys, made by the owner and checked offline.
 
 def read_key(text):
@@ -271,7 +276,7 @@ def status():
               "manage_url": "", "notice": "", "reconnect": False,
               "check_due": _check_due(state["sub"]),
               "free": now["free_songs"], "left": max(0, now["free_songs"] - state["used"]),
-              "plans": now["plans"]}
+              "paused": paused(), "plans": [] if paused() else now["plans"]}
     key, sub = read_key(state["key"]) if state["key"] else None, state["sub"]
     if key:
         result["notice"] = key_problem(key)
@@ -322,7 +327,9 @@ def unlock(text):
         change = {"key": text}
     else:
         if re.fullmatch(r"[A-Za-z0-9]{5}(-[A-Za-z0-9]{5}){3}", text):
-            return "Payhip keys are no longer eligible. Subscribe through Gumroad."   # From Payhip.
+            return "Payhip keys are no longer eligible. " + (   # From Payhip.
+                "New subscriptions are currently paused." if paused() else
+                "Subscribe through Gumroad.")
         if not re.fullmatch(r"[A-Za-z0-9-]{8,80}", text):
             return wrong
         try:

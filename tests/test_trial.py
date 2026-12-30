@@ -1,4 +1,4 @@
-"""25 free songs, then a Gumroad subscription or a personal key from the owner."""
+"""Free songs, then a Gumroad subscription or a personal key from the owner."""
 import base64
 import json
 import os
@@ -39,7 +39,8 @@ def shop(monkeypatch, tmp_path):
     signer = Ed25519PrivateKey.generate()
     values = json.loads((ROOT / "trial.json").read_text())
     values.update(unlock_public_key=public_text(signer), gumroad_product_id="product==",
-                  revoked_keys=[], test_setup=False)
+                  revoked_keys=[], test_setup=False,
+                  free_songs=25, subscriptions_paused=False)
 
     def no_network(*_, **__):
         raise OSError("tests never use the network")
@@ -385,3 +386,35 @@ def test_every_build_bundles_the_settings():
                    "chromeos-app/build_linux.sh"):
         text = (ROOT / script).read_text(encoding="utf-8")
         assert re.search(r"trial\.json[;:]\.", text) and "cryptography" in text, script
+
+
+def test_the_released_settings_pause_new_subscriptions_and_give_35_songs():
+    values = json.loads((ROOT / "trial.json").read_text())
+    assert (values["free_songs"], values["subscriptions_paused"]) == (35, True)
+
+
+def test_paused_shows_no_plans_and_never_sends_anyone_to_pay(shop):
+    shop.values.update(subscriptions_paused=True, free_songs=35)
+    trial.count(25)                                  # Used up the old, smaller trial.
+    now = trial.status()
+    assert (now["active"], now["paused"], now["plans"], now["left"]) == (True, True, [], 10)
+    trial.count(10)
+    response = shop.client.post("/api/jobs", json=PLAYLIST)
+    assert response.status_code == 402
+    for text in (response.json["error"], trial.unlock("WTKP4-66NL5-HMKQW-GFSCZ")):
+        assert "currently paused" in text and "ubscribe" not in text
+    trial.self_test()
+
+
+def test_paused_keeps_existing_subscribers_and_personal_keys(shop, gumroad):
+    shop.values["subscriptions_paused"] = True
+    assert trial.unlock(gumroad.KEY) is None
+    ends = gumroad.clock + 300 * trial.DAY           # Cancelled, with most of a year paid.
+    gumroad.purchase["subscription_cancelled_at"] = stamp(ends)
+    trial.refresh()
+    assert trial.songs_left() is None and trial.status()["ends"]
+    gumroad.clock = ends - 5
+    assert trial.songs_left(ask=True) is None
+    gumroad.clock = ends + 1
+    assert trial.status()["unlocked"] is False
+    assert trial.unlock(lifetime(shop)) is None and trial.songs_left() is None

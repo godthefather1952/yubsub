@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0c0e">
-  <meta name="yubsub-release-channel" content="v0.11.2">
+  <meta name="yubsub-release-channel" content="v0.11.3">
   <meta name="description" content="YUBSUB by 2.wav. Turn authorized YouTube playlists into organized MP3 ZIP archives.">
   <title>YUBSUB — Your playlist. One ZIP.</title>
   <style>
@@ -168,13 +168,15 @@
     .update-required{overflow:hidden}
     /* Free songs, then a subscription (trial.py). */
     .trial{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 22px;padding:11px 11px 11px 15px;border:1px solid #4e4c3c;border-radius:13px;background:#1b1b16;font-size:13px;font-weight:750;line-height:1.35}
+    .trial>div{min-width:0}
+    .trial-paused{margin:6px 0 0;color:#cfcec8;font-size:12px;font-weight:500;line-height:1.5}
     #trial-unlock{flex:none;padding:10px 13px;border:0;border-radius:9px;background:var(--yellow);color:#171717;font-size:12px;font-weight:900;white-space:nowrap}
     .trial-cut{margin:10px 0 0;color:var(--yellow);font-size:13px;line-height:1.45}
     #unlock{width:min(calc(100% - 40px),470px);padding:32px;border:1px solid #5a5750;border-top:4px solid var(--yellow);border-radius:20px;background:var(--surface);color:var(--white);box-shadow:0 22px 90px #000b}
     #unlock::backdrop{background:#0b0c0ed9}
     #unlock h2{margin:0;font-size:25px;font-weight:950;letter-spacing:-.03em;line-height:1.15}
     #unlock p{margin:14px 0 0;color:#cfcec8;font-size:14px;line-height:1.6}
-    .plans{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}
+    .plans:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}
     .plans a{display:block;padding:17px 12px;border-radius:11px;background:var(--yellow);color:#171717;text-align:center;text-decoration:none}
     .plans b{display:block;font-size:16px;font-weight:950}
     .plans small{display:block;margin-top:8px;color:var(--yellow);font-size:13px;font-weight:850;line-height:1.3;text-align:center}
@@ -219,7 +221,7 @@
     <h2 id="unlock-title">Keep converting</h2>
     <p id="unlock-text"></p>
     <div class="plans" id="plans"></div>
-    <p class="fine">Renews automatically until you cancel. You can cancel at any time.</p>
+    <p class="fine" id="plans-fine">Renews automatically until you cancel. You can cancel at any time.</p>
     <form id="unlock-form">
       <label for="unlock-key">Have a key? Paste it here</label>
       <input id="unlock-key" type="text" required spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Your key">
@@ -234,7 +236,7 @@
         <span class="brandicon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 18V14M9 24V8M14 20V12M19 27V5M24 22V10M29 18V14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>
         <span class="brandwords"><span class="brandname">yubsub<span style="color:var(--yellow)">.</span></span><span class="byline">BY 2.WAV</span></span>
       </a>
-      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.11.2</span></div>
+      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.11.3</span></div>
     </header>
     <main class="main">
       <section class="headline-panel" aria-labelledby="headline">
@@ -250,7 +252,7 @@
           <div class="workspace-actions"><button class="update-button" type="button" id="updates" hidden>CHECK FOR UPDATES</button><span class="live" id="system">READY TO RUN</span></div>
         </div>
         <div class="workspace-body">
-          <div class="trial" id="trial" hidden><span id="trial-left" role="status"></span><button type="button" id="trial-unlock"></button></div>
+          <div class="trial" id="trial" hidden><div><span id="trial-left" role="status"></span><p class="trial-paused" id="trial-paused" hidden></p></div><button type="button" id="trial-unlock"></button></div>
           <form id="form">
             <div class="field-head"><label for="url"><span class="num">01 /</span> <span id="linklabel">PASTE A LINK</span></label><span class="field-help" id="url-source-help">Spotify, YouTube or SoundCloud</span></div>
             <div class="urlrow"><input id="url" type="url" inputmode="url" required spellcheck="false" autocomplete="off" placeholder="Paste a Spotify, YouTube or SoundCloud link"><button type="button" class="paste" id="paste">PASTE</button></div>
@@ -457,8 +459,15 @@
         if(!trial){el("trial-cut").hidden=true;el("unlock").close();return;}
         const used="You've used your "+trial.free+" free songs";
         el("trial-left").textContent=[trial.notice,trial.left?trial.left+" of "+trial.free+" free songs left":trial.notice?"":used].filter(Boolean).join(" ");
-        el("trial-unlock").textContent=trial.reconnect?"CHECK AGAIN":"SUBSCRIBE";
-        el("unlock-text").textContent=(trial.notice?trial.notice+" ":trial.left?"":used+". ")+"Subscribe to convert as many songs as you like.";
+        el("trial-unlock").textContent=trial.reconnect?"CHECK AGAIN":trial.paused?"ENTER KEY":"SUBSCRIBE";
+        const pause="New subscriptions are currently paused. ",paused=trial.left
+          ?pause+"Already subscribed? Nothing changes. You have access until your end date. In the meantime, we've raised the free trial from 25 songs to "+trial.free+"."
+          :pause+"Already subscribed? Enter your key below.";
+        el("trial-paused").hidden=!trial.paused||trial.reconnect;
+        el("trial-paused").textContent=trial.left?paused:pause.trim();
+        el("unlock-title").textContent=trial.paused?"New subscriptions are paused":"Keep converting";
+        el("plans").hidden=el("plans-fine").hidden=trial.paused;
+        el("unlock-text").textContent=(trial.notice?trial.notice+" ":trial.left?"":used+". ")+(trial.paused?paused:"Subscribe to convert as many songs as you like.");
         el("plans").replaceChildren(...trial.plans.map(plan=>{
           const box=document.createElement("div"),link=document.createElement("a"),price=document.createElement("b"),note=document.createElement("small");
           link.href=plan.url;link.target="_blank";link.rel="noopener noreferrer";
@@ -478,7 +487,7 @@
         const cut=s.free_limit!=null&&s.total>s.free_limit&&(s.status!=="complete"||s.succeeded>=s.free_limit&&s.done<s.total);
         el("trial-cut").hidden=!cut;
         if(cut)el("trial-cut").textContent=s.status==="complete"
-          ?"Your free songs ran out before the end of this playlist. Subscribe to convert all "+s.total+"."
+          ?"Your free songs ran out before the end of this playlist. "+(trial&&trial.paused?"New subscriptions are currently paused.":"Subscribe to convert all "+s.total+".")
           :"This playlist has "+s.total+" songs. You have "+s.free_limit+" free "+(s.free_limit===1?"song":"songs")+" left, so YUBSUB will stop there.";
       }
       el("trial-unlock").addEventListener("click",async()=>{
