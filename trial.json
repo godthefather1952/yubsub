@@ -16,7 +16,7 @@
     }
   ],
   "gumroad_product_id": "WcTJIm00QMHbwUCXtgufrQ==",
-  "whop_verify_url": "",
+  "whop_verify_url": "https://fgfaysrcrdplescsoumi.supabase.co/functions/v1/whop-license-verify",
   "manage_url": "https://gumroad.com/library",
   "unlock_public_key": "+nOo8DCoAow52i+pdQI7XJfYMiUp6FAEwVVqb7KnOP0=",
   "revoked_keys": [],

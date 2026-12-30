@@ -40,7 +40,7 @@ def shop(monkeypatch, tmp_path):
     values = json.loads((ROOT / "trial.json").read_text())
     values.update(unlock_public_key=public_text(signer), gumroad_product_id="product==",
                   revoked_keys=[], test_setup=False,
-                  free_songs=25, subscriptions_paused=False)
+                  free_songs=25, subscriptions_paused=False, whop_verify_url="")
 
     def no_network(*_, **__):
         raise OSError("tests never use the network")
