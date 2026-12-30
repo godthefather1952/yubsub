@@ -1,5 +1,6 @@
 {
-  "free_songs": 25,
+  "free_songs": 35,
+  "subscriptions_paused": true,
   "plans": [
     {
       "price": "$5.99",

@@ -522,7 +522,9 @@ def start():
     free_limit = trial.songs_left(ask=True)
     if free_limit == 0:
         return jsonify(error=trial.status().get("notice") or
-                       "You've used your free songs. Subscribe to keep converting."), 402
+                       ("You've used your free songs. New subscriptions are currently paused."
+                        if trial.paused() else
+                        "You've used your free songs. Subscribe to keep converting.")), 402
     with LOCK:
         if sum(j["status"] not in FINAL for j in JOBS.values()) >= MAX_ACTIVE:
             return jsonify(error="Converter is busy. Try again shortly."), 429

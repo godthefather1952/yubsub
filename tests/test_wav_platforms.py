@@ -46,7 +46,7 @@ def test_desktop_release_versions_are_synced_for_wav():
         read("windows-app/VERSION").strip(),
         read("chromeos-app/VERSION").strip(),
     ]
-    assert versions == ["0.11.2", "0.11.2", "0.11.2"]  # v0.6.2 isolated test builds
+    assert versions == ["0.11.3", "0.11.3", "0.11.3"]  # v0.6.2 isolated test builds
 
 
 def test_releases_publish_to_distinct_signed_channels():
@@ -66,8 +66,8 @@ def test_releases_publish_to_distinct_signed_channels():
 def test_macos_and_chromeos_bundle_the_same_v062_interface():
     ui = read("static/index.html")
     assert ui == read("index.html")
-    assert "v0.11.2" in ui
-    assert 'content="v0.11.2"' in ui
+    assert "v0.11.3" in ui
+    assert 'content="v0.11.3"' in ui
     for marker in (
         'id="format-pill-group"',
         'class="format-selection-pill"',

@@ -1,11 +1,19 @@
 # Trial, subscriptions and personal keys (owner guide)
 
-YUBSUB gives each computer 25 free songs. After that, people subscribe for
+YUBSUB gives each computer 35 free songs. After that, people subscribe for
 $5.99 a month or $25.99 a year.
+
+**New subscriptions are paused** while `trial.json` says
+`"subscriptions_paused": true`. The app then shows no plans or payment links.
+Existing Gumroad subscriptions and personal keys keep working. To reopen, put the
+new payment links in `plans`, set it to `false` and release.
+
+While paused, do not delete the product on Gumroad or change `gumroad_product_id`.
+The app uses both to check existing subscribers' keys.
 
 - Only songs that finish count. Failed and cancelled songs are free.
 - A playlist longer than the free songs left stops when they run out.
-- People updating from an older version get the same 25 songs.
+- People updating from an older version get the same 35 songs.
 
 **While `trial.json` says `"test_setup": true`, it has a throwaway key, fake
 payment links and pretend subscriptions.** GitHub refuses to release a build
