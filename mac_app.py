@@ -66,7 +66,7 @@ def smoke_test():
     assert page.data == bundled_ui, "macOS Flask page differs from bundled UI"
     for marker in (b'id="format-pill-group"', b'class="format-selection-pill"',
                    b'id="bitrate-slider"', b'data-bitrate="320"',
-                   b'v0.11.3'):
+                   b'v0.11.4'):
         assert marker in bundled_ui, f"macOS UI missing {marker!r}"
     assert b'id="bitrate-value"' not in bundled_ui
     assert status.status_code == 200 and status.json["ok"] is True

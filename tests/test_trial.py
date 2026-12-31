@@ -40,7 +40,7 @@ def shop(monkeypatch, tmp_path):
     values = json.loads((ROOT / "trial.json").read_text())
     values.update(unlock_public_key=public_text(signer), gumroad_product_id="product==",
                   revoked_keys=[], test_setup=False,
-                  free_songs=25, subscriptions_paused=False)
+                  free_songs=25, subscriptions_paused=False, whop_verify_url="")
 
     def no_network(*_, **__):
         raise OSError("tests never use the network")
@@ -247,7 +247,7 @@ def test_buying_while_offline_says_so_and_nonsense_is_never_sent(shop, gumroad):
     assert "didn't work" in trial.unlock("my key is & hello") and gumroad.asked == 0
     assert "didn't work" in trial.unlock("AAAA1111-BBBB2222") and gumroad.asked == 1
     # Everyone who got an earlier version has a Payhip key in this shape.
-    assert trial.unlock("WTKP4-66NL5-HMKQW-GFSCZ") == "Payhip keys are no longer eligible. Subscribe through Gumroad." and gumroad.asked == 1
+    assert trial.unlock("WTKP4-66NL5-HMKQW-GFSCZ") == "Payhip keys are no longer eligible. Subscribe to get a new key." and gumroad.asked == 1
 
 
 def test_the_request_gumroad_receives(shop, monkeypatch):
@@ -388,9 +388,13 @@ def test_every_build_bundles_the_settings():
         assert re.search(r"trial\.json[;:]\.", text) and "cryptography" in text, script
 
 
-def test_the_released_settings_pause_new_subscriptions_and_give_35_songs():
+def test_the_released_settings_sell_on_whop_and_give_35_songs():
     values = json.loads((ROOT / "trial.json").read_text())
-    assert (values["free_songs"], values["subscriptions_paused"]) == (35, True)
+    assert (values["free_songs"], values["subscriptions_paused"]) == (35, False)
+    assert [plan["url"].rsplit("/", 1) for plan in values["plans"]] == [
+        ["https://whop.com/checkout", "plan_KV9NesAGGl6jp"],
+        ["https://whop.com/checkout", "plan_k9lh4O3yslU4U"]]
+    assert values["whop_verify_url"] and values["gumroad_product_id"]   # Both kinds of key.
 
 
 def test_paused_shows_no_plans_and_never_sends_anyone_to_pay(shop):
@@ -418,3 +422,73 @@ def test_paused_keeps_existing_subscribers_and_personal_keys(shop, gumroad):
     gumroad.clock = ends + 1
     assert trial.status()["unlocked"] is False
     assert trial.unlock(lifetime(shop)) is None and trial.songs_left() is None
+
+
+WHOP_KEY = "WHOP-AB12-CD34-EF56"
+
+
+@pytest.fixture
+def whop(shop, monkeypatch):
+    """The owner's server, answering for one Whop key."""
+    shop.values["whop_verify_url"] = "https://server.example/whop-license-verify"
+    server = SimpleNamespace(answer={"known": True, "active": True, "ends": None,
+                                     "plan": "yearly"}, asked=[], online=True)
+
+    class Response(SimpleNamespace):
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def read(self, _): return json.dumps(server.answer).encode()
+
+    def urlopen(request, **_):
+        assert request.full_url == shop.values["whop_verify_url"]
+        server.asked.append(json.loads(request.data)["key"])
+        if not server.online:
+            raise trial.HTTPError(request.full_url, 503, "down", {}, None)
+        return Response()
+    monkeypatch.setattr(trial, "urlopen", urlopen)
+    return server
+
+
+def test_a_whop_key_unlocks_and_ends_when_the_paid_time_does(shop, whop):
+    trial.count(25)
+    assert trial.unlock(WHOP_KEY) is None and whop.asked == [WHOP_KEY]
+    now = trial.status()
+    assert (now["unlocked"], now["kind"], now["plan"]) == (True, "subscription", "yearly")
+    assert now["manage_url"].startswith("https://whop.com/")
+    whop.answer["ends"] = (datetime.now(timezone.utc) + timedelta(days=20)).isoformat()
+    trial.refresh()
+    assert trial.status()["unlocked"] and trial.status()["ends"]
+    whop.answer["ends"] = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    trial.refresh()
+    assert trial.status()["unlocked"] is False
+
+
+@pytest.mark.parametrize("answer", [{"known": False}, {"known": True, "active": False}])
+def test_an_unknown_or_ended_whop_key_is_refused(shop, whop, answer):
+    whop.answer = answer
+    assert trial.unlock(WHOP_KEY) and trial.status()["unlocked"] is False
+
+
+def test_a_whop_outage_never_looks_like_an_ended_subscription(shop, whop):
+    assert trial.unlock(WHOP_KEY) is None
+    whop.online = False
+    trial.refresh()
+    assert trial.status()["unlocked"] is True
+    whop.online = True
+    for odd in ([], {}, {"known": True}, {"error": "x"}):
+        whop.answer = odd
+        trial.refresh()
+        assert trial.status()["unlocked"] is True
+
+
+def test_adding_whop_leaves_gumroad_subscribers_and_personal_keys_alone(shop, gumroad):
+    assert trial.unlock(gumroad.KEY) is None
+    state = json.loads(shop.state.read_text())
+    del state["sub"]["shop"]                         # As saved by v0.11.3.
+    shop.state.write_text(json.dumps(state))
+    shop.values["whop_verify_url"] = "https://server.example/whop-license-verify"
+    asked = gumroad.asked
+    trial.refresh()
+    assert gumroad.asked == asked + 1 and trial.status()["unlocked"] is True
+    assert trial.unlock(gumroad.KEY) is None and trial.unlock(lifetime(shop)) is None

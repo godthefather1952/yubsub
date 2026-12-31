@@ -3,13 +3,11 @@
 YUBSUB gives each computer 35 free songs. After that, people subscribe for
 $5.99 a month or $25.99 a year.
 
-**New subscriptions are paused** while `trial.json` says
-`"subscriptions_paused": true`. The app then shows no plans or payment links.
-Existing Gumroad subscriptions and personal keys keep working. To reopen, put the
-new payment links in `plans`, set it to `false` and release.
+New subscriptions are sold on Whop. To pause them, set `"subscriptions_paused": true`
+in `trial.json` and release. Existing subscriptions and personal keys keep working.
 
-While paused, do not delete the product on Gumroad or change `gumroad_product_id`.
-The app uses both to check existing subscribers' keys.
+Do not delete the product on Gumroad or change `gumroad_product_id` until the last
+Gumroad subscription has ended. The app uses both to check those subscribers' keys.
 
 - Only songs that finish count. Failed and cancelled songs are free.
 - A playlist longer than the free songs left stops when they run out.
@@ -21,8 +19,7 @@ made that way.
 
 ## Subscribers (Gumroad)
 
-Gumroad takes the payment and gives each buyer a license key. They paste it into
-YUBSUB once. The app checks it with Gumroad once a day.
+No longer sold here. Earlier buyers' keys work until their paid time ends. The app checks it with Gumroad once a day.
 
 - **Cancelled:** works until the time they paid for runs out.
 - **Payment failed for good, refunded or charged back:** stops at the next check.
@@ -30,6 +27,24 @@ YUBSUB once. The app checks it with Gumroad once a day.
 - **Subscribes again:** the same key starts working again.
 
 The app sends Gumroad only the license key and product ID.
+
+## Subscribers (Whop)
+
+Off while `whop_verify_url` in `trial.json` is empty. Gumroad keys and personal
+keys work the same whether it is on or off.
+
+The app never talks to Whop itself, because Whop's API key must stay on a server.
+It asks `supabase/functions/whop-license-verify`, which asks Whop and answers only
+whether the key works, when it ends and whether it is monthly or yearly.
+
+1. In Whop, make an API key with only the `member:basic:read` permission.
+2. In Supabase, add the secrets `WHOP_API_KEY` and `WHOP_PRODUCT_ID` (`prod_...`).
+3. Deploy the function with JWT verification off.
+4. Put its address in `whop_verify_url`, then test a real Whop key.
+
+- **Cancelled:** works until the time they paid for runs out.
+- **Renewal failed:** keeps working while Whop retries, then stops.
+- **Server or Whop down:** nobody is locked out for at least a week.
 
 ## People you name (personal keys)
 

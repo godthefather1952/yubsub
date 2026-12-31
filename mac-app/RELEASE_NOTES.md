@@ -1,14 +1,12 @@
-# YUBSUB Desktop v0.11.3 — New subscriptions are paused
+# YUBSUB Desktop v0.11.4 — Subscriptions are open again
 
-## Changed
-- New subscriptions are currently paused.
-- Already subscribed? Nothing changes. You have access until your end date.
-- In the meantime, we've raised the free trial from 25 songs to 35. If you already
-  used your 25, you have 10 more.
-- Only songs that finish count. Failed and cancelled songs are free.
+## New
+- Subscribe through Whop for $5.99 a month or $25.99 a year, for unlimited songs.
+- Your license key is emailed to you after you subscribe. Paste it into YUBSUB once.
+- The free trial stays at 35 songs. Failed and cancelled songs are free.
 
-## If you have a key
-- Click Enter key in YUBSUB and paste it in.
+## Already have a key?
+- Keys from Gumroad keep working until your end date. There is nothing to do.
 - License keys from Payhip don't unlock this version.
 
 ## Fixed in v0.11.1
