@@ -1,6 +1,10 @@
-# YUBSUB Desktop v0.11.4 — Subscriptions are open again
+# YUBSUB Desktop v0.11.5 — A new startup animation
 
 ## New
+- A short, silent animation plays when YUBSUB opens. Click or press any key to
+  skip it. It stays off if your computer is set to reduce motion.
+
+## Subscriptions
 - Subscribe through Whop for $5.99 a month or $25.99 a year, for unlimited songs.
 - Your license key is emailed to you after you subscribe. Paste it into YUBSUB once.
 - The free trial stays at 35 songs. Failed and cancelled songs are free.

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0c0e">
-  <meta name="yubsub-release-channel" content="v0.11.4">
+  <meta name="yubsub-release-channel" content="v0.11.5">
   <meta name="description" content="YUBSUB by 2.wav. Turn authorized YouTube playlists into organized MP3 ZIP archives.">
   <title>YUBSUB — Your playlist. One ZIP.</title>
   <style>
@@ -198,12 +198,51 @@
     @media(max-width:1000px){.main{grid-template-columns:minmax(0,1fr) minmax(340px,1fr);gap:30px;padding:80px 0}.headline{font-size:clamp(65px,9.2vw,95px)}.workspace-body{padding:23px}.workspace-head{padding:22px 23px}}
     @media(max-width:760px){.mast{height:80px}.mastnav a{display:none}.main{grid-template-columns:1fr;padding:65px 0 70px;gap:38px}.headline{font-size:clamp(66px,14.2vw,110px)}.workspace{max-width:620px;width:100%;margin:0 auto}.stripinner{grid-template-columns:1fr;gap:20px}.step{padding:0 0 17px!important;border-right:0;border-bottom:1px solid #ffffff21}.step:last-child{border:0;padding-bottom:0!important}.footer{flex-direction:column;gap:13px}}
     @media(max-width:380px){.container{padding-left:14px;padding-right:14px}.brandname{font-size:22px}.topbadge{font-size:9px;padding:9px}.headline{font-size:59px}.workspace-head{padding:17px}.workspace-body{padding:18px 15px}.bitrate-control{padding:13px 10px 15px}.bitrate-stop{font-size:16px}.field-help{display:none}}
+    /* Startup: the logo lands and a ripple of dots spreads out. Silent, about a second. */
+    #intro{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:var(--bg);transition:opacity .25s;cursor:default}
+    #intro.done{opacity:0;pointer-events:none}
+    #intro canvas{position:absolute;inset:0;width:100%;height:100%}
+    #intro div{position:relative;display:flex;align-items:center;gap:18px;font-size:clamp(44px,7vw,68px);font-weight:950;letter-spacing:-.06em;line-height:1;animation:introland .32s .12s cubic-bezier(.2,.9,.3,1) both}
+    #intro svg{width:1.4em;height:1.4em;padding:.22em;border-radius:.4em;background:var(--yellow);color:#171717}
+    @keyframes introland{from{opacity:0;transform:scale(1.22)}}
     @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
       .match-status{font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--yellow);margin-top:5px}
     .match-review{display:block;width:100%;background:#292a2b;border:1px solid #66655b;border-radius:8px;color:#f4f3ee;margin-top:8px;padding:9px;font-size:12px}
   </style>
 </head>
 <body>
+  <script>
+    // Plays once each time YUBSUB opens. Any click or key skips it. It never waits
+    // for anything and always removes itself, so it cannot keep the app covered.
+    (()=>{
+      try{
+        if(matchMedia("(prefers-reduced-motion: reduce)").matches||sessionStorage.getItem("yubsub-intro"))return;
+        sessionStorage.setItem("yubsub-intro","1");
+      }catch{return;}
+      const box=document.createElement("div");box.id="intro";box.setAttribute("aria-hidden","true");
+      box.innerHTML='<canvas></canvas><div><svg viewBox="0 0 32 32" fill="none"><path d="M4 18V14M9 24V8M14 20V12M19 27V5M24 22V10M29 18V14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg><span>yubsub<span style="color:var(--yellow)">.</span></span></div>';
+      document.body.append(box);
+      const canvas=box.firstChild,c=canvas.getContext("2d"),ratio=Math.min(2,devicePixelRatio||1),W=innerWidth,H=innerHeight;
+      canvas.width=W*ratio;canvas.height=H*ratio;c.scale(ratio,ratio);c.fillStyle="#fbe052";
+      const reach=Math.hypot(W,H)/2,start=performance.now();let over=false;
+      const end=()=>{
+        if(over)return;over=true;
+        removeEventListener("keydown",end);removeEventListener("pointerdown",end);
+        box.classList.add("done");setTimeout(()=>box.remove(),300);
+      };
+      addEventListener("keydown",end);addEventListener("pointerdown",end);setTimeout(end,1150);
+      requestAnimationFrame(function draw(now){
+        const k=(now-start-240)/800;
+        c.clearRect(0,0,W,H);
+        if(k>0&&k<1)for(let x=W/2%38;x<W;x+=38)for(let y=H/2%38;y<H;y+=38){
+          const dx=x-W/2,dy=y-H/2,d=Math.hypot(dx,dy)||1,w=Math.exp(-(((d-k*reach*1.1)/70)**2))*(1-k);
+          if(w<.03)continue;
+          c.globalAlpha=w*.7;c.beginPath();c.arc(x+dx/d*w*12,y+dy/d*w*12,1.5+w*2.5,0,7);c.fill();
+        }
+        if(box.isConnected)requestAnimationFrame(draw);
+      });
+    })();
+  </script>
   <canvas id="dot-field" aria-hidden="true"></canvas>
   <canvas id="arcade" aria-hidden="true" hidden></canvas>
   <div id="arcade-note" role="status" hidden></div>
@@ -236,7 +275,7 @@
         <span class="brandicon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 18V14M9 24V8M14 20V12M19 27V5M24 22V10M29 18V14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg></span>
         <span class="brandwords"><span class="brandname">yubsub<span style="color:var(--yellow)">.</span></span><span class="byline">BY 2.WAV</span></span>
       </a>
-      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.11.4</span></div>
+      <div class="mastnav"><a href="#how">HOW IT WORKS</a><span class="topbadge"><span class="circle"></span>v0.11.5</span></div>
     </header>
     <main class="main">
       <section class="headline-panel" aria-labelledby="headline">
