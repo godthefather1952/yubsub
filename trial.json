@@ -1,18 +1,18 @@
 {
   "free_songs": 35,
-  "subscriptions_paused": true,
+  "subscriptions_paused": false,
   "plans": [
     {
       "price": "$5.99",
       "per": "month",
       "note": "",
-      "url": "https://gumroad.com/checkout?product=bmvkuf&option=t_N0ytDiinhkhv85OkLZQg%3D%3D&recurrence=monthly&quantity=1"
+      "url": "https://whop.com/checkout/plan_KV9NesAGGl6jp"
     },
     {
       "price": "$25.99",
       "per": "year",
       "note": "Save 64%",
-      "url": "https://gumroad.com/checkout?product=bmvkuf&option=t_N0ytDiinhkhv85OkLZQg%3D%3D&recurrence=yearly&quantity=1"
+      "url": "https://whop.com/checkout/plan_k9lh4O3yslU4U"
     }
   ],
   "gumroad_product_id": "WcTJIm00QMHbwUCXtgufrQ==",

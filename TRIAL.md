@@ -3,13 +3,11 @@
 YUBSUB gives each computer 35 free songs. After that, people subscribe for
 $5.99 a month or $25.99 a year.
 
-**New subscriptions are paused** while `trial.json` says
-`"subscriptions_paused": true`. The app then shows no plans or payment links.
-Existing Gumroad subscriptions and personal keys keep working. To reopen, put the
-new payment links in `plans`, set it to `false` and release.
+New subscriptions are sold on Whop. To pause them, set `"subscriptions_paused": true`
+in `trial.json` and release. Existing subscriptions and personal keys keep working.
 
-While paused, do not delete the product on Gumroad or change `gumroad_product_id`.
-The app uses both to check existing subscribers' keys.
+Do not delete the product on Gumroad or change `gumroad_product_id` until the last
+Gumroad subscription has ended. The app uses both to check those subscribers' keys.
 
 - Only songs that finish count. Failed and cancelled songs are free.
 - A playlist longer than the free songs left stops when they run out.
@@ -21,8 +19,7 @@ made that way.
 
 ## Subscribers (Gumroad)
 
-Gumroad takes the payment and gives each buyer a license key. They paste it into
-YUBSUB once. The app checks it with Gumroad once a day.
+No longer sold here. Earlier buyers' keys work until their paid time ends. The app checks it with Gumroad once a day.
 
 - **Cancelled:** works until the time they paid for runs out.
 - **Payment failed for good, refunded or charged back:** stops at the next check.

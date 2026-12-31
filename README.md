@@ -1,6 +1,6 @@
 # YUBSUB — Playlist in. Audio out.
 
-## Official YUBSUB v0.11.3
+## Official YUBSUB v0.11.4
 
 **Stable:** YouTube video/playlist conversion, SoundCloud tracks and sets, and
 Spotify song, album and playlist matching. The verified MP3/FLAC/WAV conversion engine, automatic matching,
@@ -8,11 +8,13 @@ per-track metadata and artwork, ZIP playlists and signed update channels remain.
 Spotify supplies metadata only; audio is retrieved from independently accessible
 recordings that users are authorized to save.
 
-- [macOS — Intel and Apple Silicon](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.11.3)
-- [Windows x64](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.11.3)
-- [Linux (Debian/Ubuntu) and ChromeOS](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.11.3)
+- [macOS — Intel and Apple Silicon](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.11.4)
+- [Windows x64](https://github.com/godthefather1952/yubsub/releases/tag/windows-v0.11.4)
+- [Linux (Debian/Ubuntu) and ChromeOS](https://github.com/godthefather1952/yubsub/releases/tag/chromeos-v0.11.4)
 
-**New in v0.11.3:** New subscriptions are currently paused. Existing subscriptions work until their end date, and the free trial is now 35 songs instead of 25.
+**New in v0.11.4:** Subscriptions are open again, now through Whop. Existing Gumroad keys keep working, and the free trial stays at 35 songs.
+
+**Introduced in v0.11.3:** A free trial of 35 songs instead of 25.
 
 **Introduced in v0.11.2:** Clearer message when someone enters an old Payhip key.
 
@@ -50,7 +52,7 @@ workflow's build artifacts for testing rather than calling it a published app.
 
 ## YUBSUB desktop app — macOS
 
-**[Download the official YUBSUB.app](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.11.3)** — choose Intel or Apple Silicon, unzip, and move YUBSUB.app into Applications. It bundles Python, yt-dlp, Deno, FFmpeg/FFprobe and an app window, so the end user **does not install requirements.txt, Python or Homebrew**.
+**[Download the official YUBSUB.app](https://github.com/godthefather1952/yubsub/releases/tag/mac-app-v0.11.4)** — choose Intel or Apple Silicon, unzip, and move YUBSUB.app into Applications. It bundles Python, yt-dlp, Deno, FFmpeg/FFprobe and an app window, so the end user **does not install requirements.txt, Python or Homebrew**.
 
 **New in v0.4.3:** The macOS **Paste** button uses the native Mac clipboard instead of WebKit's restricted browser clipboard API. Copy a link, click Paste, and the URL appears in the input; normal browser visitors keep the existing clipboard method.
 

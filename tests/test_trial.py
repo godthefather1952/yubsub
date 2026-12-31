@@ -388,9 +388,13 @@ def test_every_build_bundles_the_settings():
         assert re.search(r"trial\.json[;:]\.", text) and "cryptography" in text, script
 
 
-def test_the_released_settings_pause_new_subscriptions_and_give_35_songs():
+def test_the_released_settings_sell_on_whop_and_give_35_songs():
     values = json.loads((ROOT / "trial.json").read_text())
-    assert (values["free_songs"], values["subscriptions_paused"]) == (35, True)
+    assert (values["free_songs"], values["subscriptions_paused"]) == (35, False)
+    assert [plan["url"].rsplit("/", 1) for plan in values["plans"]] == [
+        ["https://whop.com/checkout", "plan_KV9NesAGGl6jp"],
+        ["https://whop.com/checkout", "plan_k9lh4O3yslU4U"]]
+    assert values["whop_verify_url"] and values["gumroad_product_id"]   # Both kinds of key.
 
 
 def test_paused_shows_no_plans_and_never_sends_anyone_to_pay(shop):
